@@ -164,7 +164,7 @@ function liveScannerLoop() {
   drawLiveOverlay(res);
 
   const banner = document.getElementById('scanBanner');
-  if (res.sharpness >= 9 && res.ticks.length >= 3) {
+  if (res.sharpness >= 10 && res.ticks.length >= 4 && res.rulerConfidence >= 0.85) {
     lockHistory.push({ tvl: res.cutoffTVL, frame: rawFrame, res });
     if (lockHistory.length > 3) lockHistory.shift();
     banner.style.color = '#3fb950';
@@ -338,16 +338,43 @@ function evaluateFrame(data, W, H) {
     return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
   });
 
-  let cutoffTVL = 1000, cutoffX = maxValidX;
-  for (let i = 0; i < smoothed.length - 2; i++) {
-    if (smoothed[i].tvl >= 380 && smoothed[i].normMTF < 0.25 && smoothed[i+1].normMTF < 0.25 && smoothed[i+2].normMTF < 0.25) {
-      cutoffTVL = smoothed[i].tvl;
-      cutoffX = smoothed[i].cx;
-      break;
+  // Measure ruler spacing regularity (0..1) so background noise never triggers auto-lock
+  let rulerConfidence = 0;
+  if (ticks.length >= 4) {
+    let errSum = 0;
+    for (let k = 1; k < ticks.length; k++) {
+      errSum += Math.abs((ticks[k] - ticks[k - 1]) - pxPer100) / pxPer100;
+    }
+    rulerConfidence = Math.max(0, 1.0 - (errSum / (ticks.length - 1)) * 4.0);
+  }
+
+  // Reject frequencies past camera Nyquist alias limit (cyclePx < 2.95 px)
+  const validProfile = smoothed.filter(pt => (pxPer100 * (13.714 / pt.tvl)) >= 2.95);
+
+  // Find the last true resolved bar peak (normMTF >= 0.30) followed by sustained collapse (< 0.16)
+  let cutoffTVL = validProfile.length ? validProfile[validProfile.length - 1].tvl : 1000;
+  let cutoffX = validProfile.length ? validProfile[validProfile.length - 1].cx : maxValidX;
+
+  for (let i = 0; i < validProfile.length - 3; i++) {
+    if (validProfile[i].tvl >= 350 && validProfile[i].normMTF >= 0.30) {
+      // Check if it drops below 0.16 shortly after without recovering above 0.28
+      let collapsed = false;
+      for (let j = i + 1; j < Math.min(validProfile.length - 2, i + 8); j++) {
+        if (validProfile[j].normMTF < 0.16 && validProfile[j+1].normMTF < 0.16) {
+          const maxAfter = Math.max(...validProfile.slice(j, Math.min(validProfile.length, j + 16)).map(p => p.normMTF));
+          if (maxAfter < 0.28) {
+            cutoffTVL = validProfile[i].tvl;
+            cutoffX = validProfile[i].cx;
+            collapsed = true;
+            break;
+          }
+        }
+      }
+      if (collapsed) break;
     }
   }
 
-  return { yTopCol, yBotCol, ticks, pxPer100, sharpness, cutoffTVL, cutoffX, profile: smoothed };
+  return { yTopCol, yBotCol, ticks, pxPer100, rulerConfidence, sharpness, cutoffTVL, cutoffX, profile: validProfile };
 }
 
 function updateMeters(sharpness, tickCount) {
@@ -372,28 +399,37 @@ function drawLiveOverlay(res) {
   }
 }
 
-let lastScanPayload = null;
+let sessionPasses = [];
+document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
 document.getElementById('dlDataBtn').onclick = () => {
-  if (!lastScanPayload) { alert('Capture or upload a scan first!'); return; }
-  lastScanPayload.known_true_tvl = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
-  const blob = new Blob([JSON.stringify(lastScanPayload, null, 2)], { type: 'application/json' });
+  if (!sessionPasses.length) { alert('Capture or upload at least 1 scan first!'); return; }
+  const payload = {
+    version: "v0.005",
+    total_passes: sessionPasses.length,
+    passes: sessionPasses
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `tvl_scan_${lastScanPayload.known_true_tvl || 'unknown'}_${Date.now()}.json`;
+  a.download = `tvl_session_${sessionPasses.length}passes_${Date.now()}.json`;
   a.click();
 };
 
 function renderFinalResult(rawFrame, res) {
-  lastScanPayload = {
-    version: "v0.004",
+  const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
+  sessionPasses.push({
+    pass: sessionPasses.length + 1,
+    known_true_tvl: known,
     width: mainCanvas.width,
     height: mainCanvas.height,
     sharpness: Number(res.sharpness.toFixed(2)),
     pxPer100: Number(res.pxPer100.toFixed(2)),
+    rulerConfidence: Number((res.rulerConfidence || 0).toFixed(3)),
     ticks: res.ticks,
     predicted_tvl: res.cutoffTVL,
     profile: res.profile.map(p => ({ tvl: p.tvl, cx: p.cx, normMTF: Number(p.normMTF.toFixed(4)) }))
-  };
+  });
+  document.getElementById('dlDataBtn').textContent = `Download All Passes (${sessionPasses.length})`;
   const W = mainCanvas.width, H = mainCanvas.height;
   mctx.putImageData(rawFrame, 0, 0);
   drawLiveOverlay(res);
