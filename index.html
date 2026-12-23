@@ -160,74 +160,77 @@ document.getElementById('fileInput').onchange = e => {
   r.readAsDataURL(f);
 };
 
-// Locate top white border, bottom white border, right-hand 1000 TVL edge, and 100-TVL ruler tick spacing
+// Follow curved CRT top/bottom borders column-by-column & lock onto visible 100-TVL ruler ticks
 function calibrateSweepRuler(data, W, H) {
-  let rowMean = new Float32Array(H);
-  for (let y = 0; y < H; y++) {
-    let s = 0, c = 0;
-    for (let x = Math.floor(W * 0.15); x < Math.floor(W * 0.85); x += 2) {
-      const i = (y * W + x) * 4;
-      s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-      c++;
-    }
-    rowMean[y] = c ? s / c : 0;
-  }
-
-  // Top white border line sits in top half, sharply brighter than the dark gap above it
-  let yTop = Math.floor(H * 0.25), bestTopJump = -1;
-  for (let y = Math.floor(H * 0.08); y < Math.floor(H * 0.45); y++) {
-    const jump = rowMean[y] - (rowMean[y - 3] + rowMean[y - 4]) * 0.5;
-    if (jump > bestTopJump) { bestTopJump = jump; yTop = y; }
-  }
-
-  // Bottom white border line sits in bottom half, sharply brighter than dark gap below it
-  let yBot = Math.floor(H * 0.75), bestBotJump = -1;
-  for (let y = Math.floor(H * 0.55); y < Math.floor(H * 0.92); y++) {
-    const jump = rowMean[y] - (rowMean[y + 3] + rowMean[y + 4]) * 0.5;
-    if (jump > bestBotJump) { bestBotJump = jump; yBot = y; }
-  }
-
-  const yMid = Math.round((yTop + yBot) * 0.5);
-  const band = Math.max(12, Math.round((yBot - yTop) * 0.22));
-
-  // Find right-side 1000 TVL edge where sweep terminates into black border
-  let colMean = new Float32Array(W), maxB = 1;
+  let yTopCol = new Int32Array(W);
+  let yBotCol = new Int32Array(W);
   for (let x = 0; x < W; x++) {
+    let bestT = Math.floor(H * 0.28), maxTJ = -999;
+    for (let y = Math.floor(H * 0.12); y < Math.floor(H * 0.45); y++) {
+      const i = (y * W + x) * 4, iu = ((y - 4) * W + x) * 4;
+      const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+      const lu = 0.299 * data[iu] + 0.587 * data[iu+1] + 0.114 * data[iu+2];
+      if (l - lu > maxTJ) { maxTJ = l - lu; bestT = y; }
+    }
+    yTopCol[x] = bestT;
+
+    let bestB = Math.floor(H * 0.72), maxBJ = -999;
+    for (let y = Math.floor(H * 0.55); y < Math.floor(H * 0.88); y++) {
+      const i = (y * W + x) * 4, id = ((y + 4) * W + x) * 4;
+      const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+      const ld = 0.299 * data[id] + 0.587 * data[id+1] + 0.114 * data[id+2];
+      if (l - ld > maxBJ) { maxBJ = l - ld; bestB = y; }
+    }
+    yBotCol[x] = bestB;
+  }
+
+  // Find active horizontal sweep span inside CRT glass (xScreenLeft .. x1000)
+  let colBright = new Float32Array(W), maxB = 1;
+  for (let x = 0; x < W; x++) {
+    const ym = (yTopCol[x] + yBotCol[x]) >> 1;
+    const bnd = Math.max(10, (yBotCol[x] - yTopCol[x]) >> 2);
     let s = 0, c = 0;
-    for (let y = yMid - band; y <= yMid + band; y += 2) {
+    for (let y = ym - bnd; y <= ym + bnd; y += 2) {
       const i = (y * W + x) * 4;
       s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
       c++;
     }
-    colMean[x] = c ? s / c : 0;
-    if (colMean[x] > maxB) maxB = colMean[x];
-  }
-  let x1000 = Math.floor(W * 0.92);
-  for (let x = W - 4; x > Math.floor(W * 0.65); x--) {
-    if (colMean[x] > maxB * 0.25 && colMean[x - 4] > maxB * 0.25) { x1000 = x; break; }
+    colBright[x] = c ? s / c : 0;
+    if (colBright[x] > maxB) maxB = colBright[x];
   }
 
-  // Measure periodic 100 TVL major ruler ticks just above yTop (yTop - 16 .. yTop - 5)
-  const tickY0 = Math.max(2, yTop - Math.max(10, Math.round((yBot - yTop) * 0.045)));
-  const tickY1 = Math.max(3, yTop - 3);
+  let xScreenLeft = Math.floor(W * 0.04), x1000 = Math.floor(W * 0.94);
+  for (let x = Math.floor(W * 0.02); x < Math.floor(W * 0.35); x++) {
+    if (colBright[x] > maxB * 0.32 && colBright[x + 6] > maxB * 0.32) { xScreenLeft = x; break; }
+  }
+  for (let x = Math.floor(W * 0.98); x > Math.floor(W * 0.70); x--) {
+    if (colBright[x] > maxB * 0.32 && colBright[x - 6] > maxB * 0.32) { x1000 = x; break; }
+  }
+
+  // Detect 100-TVL ruler ticks directly above yTopCol[x] (following CRT curvature!)
   let tickSig = new Float32Array(W);
-  for (let x = 2; x < W - 2; x++) {
+  for (let x = xScreenLeft + 10; x < x1000 - 10; x++) {
+    const yt = yTopCol[x];
     let s = 0, c = 0;
-    for (let y = tickY0; y <= tickY1; y++) {
+    for (let dy = 6; dy <= 18; dy++) {
+      const y = Math.max(0, yt - dy);
       const i = (y * W + x) * 4;
       s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
       c++;
     }
     tickSig[x] = c ? s / c : 0;
   }
+
   let ticks = [];
-  for (let x = Math.floor(W * 0.06); x < x1000 - 15; x++) {
-    const localAvg = (tickSig[x - 5] + tickSig[x + 5]) * 0.5;
-    if (tickSig[x] - localAvg > 28 && tickSig[x] >= tickSig[x - 1] && tickSig[x] >= tickSig[x + 1]) {
-      if (!ticks.length || x - ticks[ticks.length - 1] > Math.round(W * 0.07)) ticks.push(x);
+  const minGap = Math.round((x1000 - xScreenLeft) * 0.09);
+  for (let x = xScreenLeft + 15; x < x1000 - 20; x++) {
+    const bg = (tickSig[x - 8] + tickSig[x + 8]) * 0.5;
+    if (tickSig[x] - bg > 22 && tickSig[x] >= tickSig[x - 1] && tickSig[x] >= tickSig[x + 1]) {
+      if (!ticks.length || x - ticks[ticks.length - 1] > minGap) ticks.push(x);
     }
   }
-  let pxPer100 = (x1000 - Math.floor(W * 0.05)) / 8.0;
+
+  let pxPer100 = (x1000 - xScreenLeft) / 7.2;
   if (ticks.length >= 2) {
     let diffs = [];
     for (let k = 1; k < ticks.length; k++) diffs.push(ticks[k] - ticks[k - 1]);
@@ -235,11 +238,12 @@ function calibrateSweepRuler(data, W, H) {
     pxPer100 = diffs[Math.floor(diffs.length / 2)];
   }
   const x200 = x1000 - 8.0 * pxPer100;
-  return { yMid, band, x200, x1000, pxPer100, tickCount: ticks.length };
+  return { yTopCol, yBotCol, xScreenLeft, x200, x1000, pxPer100, tickCount: ticks.length };
 }
+
 function measureSharpness(data, W, H) {
-  const cx = Math.round(W * 0.30), cy = Math.round(H * 0.5);
-  const radX = Math.round(W * 0.15), radY = Math.round(H * 0.18);
+  const cx = Math.round(W * 0.35), cy = Math.round(H * 0.5);
+  const radX = Math.round(W * 0.15), radY = Math.round(H * 0.15);
   let diffSum = 0, n = 0, clip = 0;
   for (let y = Math.max(1, cy - radY); y < Math.min(H - 1, cy + radY); y += 2) {
     for (let x = Math.max(1, cx - radX); x < Math.min(W - 1, cx + radX); x += 2) {
@@ -258,8 +262,8 @@ function updateLiveMeters() {
   const q = measureSharpness(mctx.getImageData(0, 0, W, H).data, W, H);
   const fBar = document.getElementById('focusBar');
   fBar.style.width = Math.min(100, Math.round((q.acutance / 16) * 100)) + '%';
-  fBar.style.background = q.acutance >= 11 ? '#3fb950' : q.acutance >= 6 ? '#d29922' : '#f85149';
-  document.getElementById('focusLbl').textContent = q.acutance >= 11 ? 'SHARP' : q.acutance >= 6 ? 'SOFT' : 'BLURRY';
+  fBar.style.background = q.acutance >= 10 ? '#3fb950' : q.acutance >= 5 ? '#d29922' : '#f85149';
+  document.getElementById('focusLbl').textContent = q.acutance >= 10 ? 'SHARP' : q.acutance >= 5 ? 'SOFT' : 'BLURRY';
   const eBar = document.getElementById('expoBar');
   eBar.style.width = Math.max(12, 100 - Math.min(100, Math.round(q.clipPct * 4))) + '%';
   eBar.style.background = q.clipPct < 12 ? '#3fb950' : '#d29922';
@@ -274,18 +278,20 @@ function analyzeSweep() {
   updateLiveMeters();
 
   const qcFocus = document.getElementById('qcFocus');
-  qcFocus.className = q.acutance >= 11 ? 'qc ok' : 'qc warn';
-  qcFocus.innerHTML = q.acutance >= 11
-    ? `<b>Focus Check:</b> SHARP (${q.acutance.toFixed(1)}) â€” Clean bar edges locked.`
-    : `<b>Focus Check:</b> SOFT/BLURRY (${q.acutance.toFixed(1)}) â€” Tap screen to focus on phosphors.`;
+  qcFocus.className = q.acutance >= 10 ? 'qc ok' : 'qc warn';
+  qcFocus.innerHTML = q.acutance >= 10
+    ? `<b>Focus Check:</b> SHARP (${q.acutance.toFixed(1)}) — Clean bar edges locked.`
+    : `<b>Focus Check:</b> SOFT/BLURRY (${q.acutance.toFixed(1)}) — Tap screen to focus on phosphors.`;
 
-  const { yMid, band, x200, x1000, pxPer100, tickCount } = calibrateSweepRuler(data, W, H);
+  const { yTopCol, yBotCol, xScreenLeft, x200, x1000, pxPer100, tickCount } = calibrateSweepRuler(data, W, H);
 
-  // Average vertically down each column to eliminate horizontal scanline gaps, isolating true horizontal bar contrast!
+  // Average vertically inside the sweep box (eliminates horizontal scanline lines!)
   let colAvg = new Float32Array(W);
   for (let x = 0; x < W; x++) {
+    const ym = (yTopCol[x] + yBotCol[x]) >> 1;
+    const bnd = Math.max(10, (yBotCol[x] - yTopCol[x]) >> 2);
     let s = 0, c = 0;
-    for (let y = Math.max(0, yMid - band); y <= Math.min(H - 1, yMid + band); y++) {
+    for (let y = ym - bnd; y <= ym + bnd; y++) {
       const i = (y * W + x) * 4;
       s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
       c++;
@@ -293,29 +299,35 @@ function analyzeSweep() {
     colAvg[x] = c ? s / c : 0;
   }
 
-  // Measure high-frequency adjacent-column oscillation (suppresses slow moire waves, measures true sharp bar contrast!)
+  // Measure high-frequency local bar modulation only inside visible CRT glass (x >= xScreenLeft + win)
   const raw = [];
-  const win = Math.max(8, Math.round(pxPer100 * 0.22));
+  const win = Math.max(8, Math.round(pxPer100 * 0.20));
+  const minValidX = xScreenLeft + win + 6;
+  const maxValidX = x1000 - win - 6;
+
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = Math.round(x200 + ((tvl - 200) / 100) * pxPer100);
-    if (cx < win + 2 || cx > W - win - 3) continue;
-    let oscSum = 0, meanSum = 0, cnt = 0;
+    if (cx < minValidX || cx > maxValidX) continue;
+    let hpSum = 0, meanSum = 0, cnt = 0;
     for (let x = cx - win; x <= cx + win; x++) {
-      // 2nd-difference high-pass filter isolates sharp bar edges while rejecting wide moire waves
       const hp = Math.abs(colAvg[x] - 0.5 * (colAvg[x - 1] + colAvg[x + 1]));
-      oscSum += hp;
+      hpSum += hp;
       meanSum += colAvg[x];
       cnt++;
     }
-    const mod = cnt ? (oscSum / Math.max(20, meanSum)) : 0;
+    const mod = cnt ? (hpSum / Math.max(20, meanSum)) : 0;
     raw.push({ tvl, mod, cx });
   }
 
-  const baseMod = Math.max(0.05, raw.slice(0, 6).reduce((a, b) => a + b.mod, 0) / 6);
-  let cutoffTVL = 1000, cutoffX = x1000, found = false;
+  // Baseline modulation from the first 6 visible windows inside the CRT screen (e.g. 300-330 TVL)
+  const baseSlice = raw.slice(0, Math.min(6, raw.length));
+  const baseMod = Math.max(0.03, baseSlice.reduce((a, b) => a + b.mod, 0) / Math.max(1, baseSlice.length));
+  const startScanTVL = raw.length ? raw[0].tvl + 35 : 335;
+
+  let cutoffTVL = 1000, cutoffX = maxValidX, found = false;
   const profile = raw.map(pt => {
     const normMTF = Math.min(1, pt.mod / baseMod);
-    if (!found && pt.tvl >= 280 && normMTF < 0.28) {
+    if (!found && pt.tvl >= startScanTVL && normMTF < 0.34) {
       cutoffTVL = pt.tvl;
       cutoffX = pt.cx;
       found = true;
@@ -324,15 +336,17 @@ function analyzeSweep() {
   });
 
   mctx.putImageData(imgData, 0, 0);
+  const ymCut = (yTopCol[cutoffX] + yBotCol[cutoffX]) >> 1;
+  const bndCut = Math.max(14, (yBotCol[cutoffX] - yTopCol[cutoffX]) >> 2);
   mctx.strokeStyle = '#3fb950';
-  mctx.lineWidth = Math.max(3, Math.round(W * 0.004));
+  mctx.lineWidth = Math.max(3, Math.round(W * 0.005));
   mctx.beginPath();
-  mctx.moveTo(cutoffX, Math.max(0, yMid - band * 2.1));
-  mctx.lineTo(cutoffX, Math.min(H, yMid + band * 2.1));
+  mctx.moveTo(cutoffX, Math.max(0, ymCut - bndCut * 1.8));
+  mctx.lineTo(cutoffX, Math.min(H, ymCut + bndCut * 1.8));
   mctx.stroke();
 
   document.getElementById('tvlOut').textContent = `~${cutoffTVL} TVL`;
-  document.getElementById('tvlSub').textContent = `Ruler-Locked (${tickCount} ticks â€¢ ${Math.round(pxPer100)} px / 100 TVL)`;
+  document.getElementById('tvlSub').textContent = `Ruler-Locked (${tickCount} ticks • ${Math.round(pxPer100)} px / 100 TVL)`;
   const qcSignal = document.getElementById('qcSignal');
   qcSignal.className = 'qc ok';
   qcSignal.innerHTML = `<b>Ruler &amp; MTF Lock:</b> Detected bar cutoff at <b>~${cutoffTVL} TVL</b>.`;
