@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.055</title>
+<title>TVLTest Analyzer v0.056</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.055 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.056 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.055", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.056", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -151,7 +151,9 @@ function livePreviewLoop() {
   const xRight = res.xSweepL + res.pxPer100 * 8.0;
   const fullHorizFit = res.xSweepL > W * 0.03 && xRight < W * 0.97;
   const chartCenter = res.xSweepL + res.pxPer100 * 4.0;
-  const isCentered = Math.abs(chartCenter - W * 0.5) < W * 0.14;
+  const midY = (topY + botY) * 0.5;
+  const isVertCentered = Math.abs(midY - H * 0.5) < H * 0.15;
+  const isCentered = Math.abs(chartCenter - W * 0.5) < W * 0.14 && isVertCentered;
   const goodSpan = res.pxPer100 >= 142 && (res.pxPer100 * 8.0) < W * 0.94 && fullHorizFit && fullVerticalFit;
 
   const xLProbe = Math.max(4, Math.round(res.xSweepL + res.pxPer100 * 0.8));
@@ -206,7 +208,7 @@ function livePreviewLoop() {
         : !isStraightOn
           ? 'Stand directly in front of the CRT (camera angled too far to the side)'
         : !isCentered
-          ? 'Center the Horizontal Sweep chart horizontally in the frame'
+          ? (!isVertCentered ? 'Raise or lower camera so the chart is centered vertically at eye level' : 'Center the Horizontal Sweep chart horizontally in the frame')
           : res.sharpness < 14.0
             ? 'Hold steady or tap screen to lock sharp focus...'
             : 'Hold steady...';
