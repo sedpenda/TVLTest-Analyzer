@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.065</title>
+<title>TVLTest Analyzer v0.066</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.065 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.066 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.065", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.066", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -460,7 +460,7 @@ function evaluateFrame(data, W, H) {
 
     const moireChroma = cCnt ? chromaSum / cCnt : 0;
     // Fuse 3-bin spectral bar energy + grayscale dynamic range + chromatic moire attenuation
-    const cleanMod = (toneMod * (0.80 + 0.20 * Math.min(1.5, lumaSpan))) / (1.0 + moireChroma * 2.2);
+    const cleanMod = toneMod * (0.80 + 0.20 * Math.min(1.5, lumaSpan));
     raw.push({ tvl, mod: cleanMod, cx });
   }
 
@@ -499,7 +499,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
     if (seenResolved && profile[i].tvl >= 480 && i >= lastGoodIdx + 6) {
       let sustainedDrop = true;
       for (let k = 0; k < 6; k++) {
-        if (profile[i - k].normMTF > 0.15) { sustainedDrop = false; break; }
+        if (profile[i - k].normMTF > 0.18) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
         const ahead = profile.slice(i + 1, Math.min(profile.length, i + 23)).filter(p => p.tvl <= opticCeiling);
@@ -509,7 +509,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         for (let b = 0; b < 4; b++) {
           if (profile[i - b].normMTF > 0.042) { hitBlackout = false; break; }
         }
-        if (hitBlackout || maxAhead < 0.16) {
+        if (hitBlackout || maxAhead < 0.19) {
           const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
           tvl = profile[cutIdx].tvl;
           cx = profile[cutIdx].cx;
