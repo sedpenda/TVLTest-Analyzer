@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.080</title>
+<title>TVLTest Analyzer v0.081</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.080 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.081 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -107,14 +107,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 4;
+const TARGET_REFS = 6;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.080", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.081", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -241,7 +241,7 @@ function livePreviewLoop() {
   const isStraightOn = keystoneSkew < 0.09 && centerLineSkew < 0.08;
 
   const nowMs = performance.now();
-  const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 18;
+  const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 28;
   const beamPaced = !window.lastRefTime || (nowMs - window.lastRefTime) >= 60;
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
   if (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse) {
@@ -261,7 +261,7 @@ function livePreviewLoop() {
     return;
   } else if (refFrames.length > 0 && (frameAccepted || !beamPaced)) {
     banner.style.color = '#3fb950';
-    banner.textContent = 'Collecting reference data (' + pct + '%) — hold steady...';
+    banner.textContent = 'Slowly pan/move camera slightly (' + pct + '%) to average moire...';
   } else {
     banner.style.color = '#58a6ff';
     banner.textContent = !goodSpan
@@ -617,7 +617,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
   // B. Consumer CRT MTF-42% roll-off (used when coarse aperture-grille/slot-mask stripes are visible: maskCarrierRatio > 0.19)
   let consumerCutoff = 560;
   for (let i = 0; i < profile.length; i++) {
-    if (profile[i].tvl >= 515 && profile[i].tvl <= 665 && profile[i].normMTF <= 0.42) {
+    if (profile[i].tvl >= 515 && profile[i].tvl <= 665 && profile[i].normMTF <= 0.48) {
       consumerCutoff = profile[i].tvl;
       break;
     }
