@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.028</title>
+<title>TVLTest Analyzer v0.029</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.028 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.029 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -83,14 +83,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 12;
+const TARGET_REFS = 8;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.028", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.029", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -131,7 +131,7 @@ function livePreviewLoop() {
   const rawFrame = mctx.getImageData(0, 0, W, H);
   const res = evaluateFrame(rawFrame.data, W, H);
 
-  if (res.sharpness >= 19.0 && res.hasTrueGreen && res.colorLines.length >= 6 && res.gridUniformity >= 0.85) {
+  if (res.sharpness >= 14.5 && res.hasTrueGreen && res.colorLines.length >= 4 && res.gridUniformity >= 0.82) {
     refFrames.push({ frame: rawFrame, res });
   }
 
@@ -149,9 +149,9 @@ function livePreviewLoop() {
   } else {
     banner.style.color = '#58a6ff';
     banner.textContent = !res.hasTrueGreen
-      ? 'Point camera squarely at the Horizontal Sweep chart (center green marker not locked)'
-      : res.colorLines.length < 6
-        ? 'Move back slightly so more of the horizontal chart fits in view'
+      ? 'Center the green 600 TVL line in view (move closer for 800+ TVL monitors)'
+      : res.colorLines.length < 4
+        ? 'Keep at least 4 color lines (e.g. 500-900 TVL) in view'
         : 'Hold steady or tap screen to sharpen camera focus...';
   }
   liveTimer = requestAnimationFrame(livePreviewLoop);
@@ -358,7 +358,7 @@ function evaluateFrame(data, W, H) {
     const cx = tvlToX(tvl);
     if (cx < win + 4 || cx > W - win - 5) continue;
     const cyclePx = pxPer100 * (13.714 / tvl);
-    if (cyclePx < 2.95) continue;
+    if (cyclePx < 2.40) continue;
     const omega = (2.0 * Math.PI) / cyclePx;
 
     let mean = 0, cnt = 0;
@@ -465,8 +465,8 @@ function fuseMultiFrameResults(topShots) {
 function updateMeters(sharpness, refPct) {
   const fBar = document.getElementById('focusBar');
   fBar.style.width = Math.min(100, Math.round((sharpness / 22) * 100)) + '%';
-  fBar.style.background = sharpness >= 19 ? '#3fb950' : sharpness >= 11 ? '#d29922' : '#f85149';
-  document.getElementById('focusLbl').textContent = sharpness >= 19 ? 'Sharp' : sharpness >= 11 ? 'Soft' : 'Blurry';
+  fBar.style.background = sharpness >= 14.5 ? '#3fb950' : sharpness >= 9 ? '#d29922' : '#f85149';
+  document.getElementById('focusLbl').textContent = sharpness >= 14.5 ? 'Sharp' : sharpness >= 9 ? 'Soft' : 'Blurry';
 
   const rBar = document.getElementById('rulerBar');
   rBar.style.width = Math.min(100, refPct) + '%';
@@ -515,7 +515,7 @@ curve_every_25_tvl: curve25
 document.getElementById('dlDataBtn').textContent = 'Download All Passes (' + passCounter + ')';
 updateMeters(res.sharpness, res.colorLines.length);
 document.getElementById('tvlOut').textContent = '~' + res.cutoffTVL + ' TVL';
-document.getElementById('tvlSub').textContent = 'Chart locked (' + res.colorLines.length + ' markers) - ' + Math.round(res.pxPer100) + ' px / 100 TVL';
+const sensorCap = Math.min(1000, Math.round((res.pxPer100 * 13.714) / 2.40)); document.getElementById('tvlSub').textContent = 'Locked (' + res.colorLines.length + ' lines) - Camera optic ceiling: ~' + sensorCap + ' TVL';
 document.getElementById('qcFocus').className = res.sharpness >= 14 ? 'qc ok' : 'qc warn';
 document.getElementById('qcFocus').innerHTML = 'Focus Quality: ' + (res.sharpness >= 14 ? 'Sharp' : 'Soft') + ' (' + res.sharpness.toFixed(1) + ')';
 document.getElementById('qcSignal').className = res.colorLines.length >= 3 ? 'qc ok' : 'qc warn';
