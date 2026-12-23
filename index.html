@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.024</title>
+<title>TVLTest Analyzer v0.025</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.024 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.025 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -89,7 +89,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.024", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.025", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -172,7 +172,8 @@ async function runBurstAndStop() {
 
   // Keep top 5 sharpest frames and fuse their 3-metric MTF curves into one noise-free master curve!
   shots.sort((a, b) => b.res.sharpness - a.res.sharpness);
-  const topN = shots.slice(0, 5);
+  const sharpOnly = shots.filter(s => s.res.sharpness >= 18.0 && s.res.colorLines.length >= 4);
+  const topN = (sharpOnly.length >= 2 ? sharpOnly : shots).slice(0, 5);
   const fusedRes = fuseMultiFrameResults(topN);
   const burstTVLs = topN.map(s => s.res.cutoffTVL);
 
@@ -297,6 +298,26 @@ function evaluateFrame(data, W, H) {
     x200 = x200Votes[Math.floor(x200Votes.length / 2)];
   }
 
+  // Piecewise curved-glass mapper: interpolates exact pixel x between adjacent locked color lines!
+  function tvlToX(targetTVL) {
+    if (colorLines.length >= 3) {
+      for (let k = 0; k < colorLines.length - 1; k++) {
+        const a = colorLines[k], b = colorLines[k + 1];
+        if (targetTVL >= a.tvl && targetTVL <= b.tvl && b.tvl > a.tvl) {
+          return Math.round(a.x + ((targetTVL - a.tvl) / (b.tvl - a.tvl)) * (b.x - a.x));
+        }
+      }
+      if (targetTVL < colorLines[0].tvl && colorLines.length >= 2) {
+        const d0 = (colorLines[1].x - colorLines[0].x) / Math.max(100, colorLines[1].tvl - colorLines[0].tvl);
+        return Math.round(colorLines[0].x - (colorLines[0].tvl - targetTVL) * d0);
+      }
+      const last = colorLines[colorLines.length - 1], prev = colorLines[colorLines.length - 2];
+      const dN = (last.x - prev.x) / Math.max(100, last.tvl - prev.tvl);
+      return Math.round(last.x + (targetTVL - last.tvl) * dN);
+    }
+    return Math.round(x200 + ((targetTVL - 200) / 100) * pxPer100);
+  }
+
   // 3. Center sharpness
   let diffSum = 0, n = 0;
   const cxS = Math.round(W * 0.35), cyS = Math.round(H * 0.5), rX = Math.round(W * 0.15), rY = Math.round(H * 0.15);
@@ -333,7 +354,7 @@ function evaluateFrame(data, W, H) {
   // 5. Three Sub-Eye Optical Metrics per TVL: (A) DFT Bar Tone, (B) Local AC Envelope, (C) Edge Gradient Steepness
   const raw = new Array(), win = Math.max(10, Math.round(pxPer100 * 0.22));
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
-    const cx = Math.round(x200 + ((tvl - 200) / 100) * pxPer100);
+    const cx = tvlToX(tvl);
     if (cx < win + 4 || cx > W - win - 5) continue;
     const cyclePx = pxPer100 * (13.714 / tvl);
     if (cyclePx < 2.95) continue;
@@ -388,15 +409,15 @@ function evaluateFrame(data, W, H) {
 function computeCutoffFromProfile(profile, W) {
   let peakIdx = -1;
   for (let i = 0; i < profile.length; i++) {
-    if (profile[i].tvl >= 360 && profile[i].tvl <= 560 && profile[i].normMTF >= 0.42) peakIdx = i;
+    if (profile[i].tvl >= 350 && profile[i].tvl <= 540 && profile[i].normMTF >= 0.48) peakIdx = i;
     if (peakIdx >= 0 && i > peakIdx + 2 &&
-        profile[i].normMTF <= 0.30 && profile[i-1].normMTF <= 0.30 && profile[i-2].normMTF <= 0.30) break;
+        profile[i].normMTF <= 0.42 && profile[i-1].normMTF <= 0.42 && profile[i-2].normMTF <= 0.42) break;
   }
   let tvl = profile.length ? profile[profile.length - 1].tvl : 1000;
   let cx = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.8);
   if (peakIdx >= 0) {
     for (let j = peakIdx; j < profile.length - 2; j++) {
-      if (profile[j].normMTF <= 0.30 && profile[j + 1].normMTF <= 0.30 && profile[j + 2].normMTF <= 0.30) {
+      if (profile[j].normMTF <= 0.42 && profile[j + 1].normMTF <= 0.42 && profile[j + 2].normMTF <= 0.42) {
         tvl = profile[j].tvl; cx = profile[j].cx; break;
       }
     }
