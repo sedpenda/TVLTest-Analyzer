@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.057</title>
+<title>TVLTest Analyzer v0.058</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.057 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.058 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -91,14 +91,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 8;
+const TARGET_REFS = 6;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.057", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.058", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -176,9 +176,9 @@ function livePreviewLoop() {
   const isStraightOn = keystoneSkew < 0.06 && centerLineSkew < 0.07;
 
   const nowMs = performance.now();
-  const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 6;
+  const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 14;
   const beamPaced = !window.lastRefTime || (nowMs - window.lastRefTime) >= 85;
-  const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.62);
+  const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
   if (res.sharpness >= 14.0 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
@@ -190,15 +190,13 @@ function livePreviewLoop() {
   drawColorOverlay(res);
 
   const banner = document.getElementById('scanBanner');
+  const frameAccepted = (res.sharpness >= 14.0 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse);
   if (refFrames.length >= TARGET_REFS) {
     finalizeMultiRefScan();
     return;
-  } else if (refFrames.length >= 4) {
+  } else if (refFrames.length > 0 && (frameAccepted || !beamPaced)) {
     banner.style.color = '#3fb950';
-    banner.textContent = 'Hold steady straight-on (' + pct + '%)...';
-  } else if (refFrames.length > 0) {
-    banner.style.color = '#3fb950';
-    banner.textContent = 'Locked straight-on (' + pct + '%) — keep steady...';
+    banner.textContent = 'Collecting reference data (' + pct + '%) — hold steady...';
   } else {
     banner.style.color = '#58a6ff';
     banner.textContent = !goodSpan
@@ -430,7 +428,7 @@ function evaluateFrame(data, W, H) {
     // Absorbs curved-glass bar compression up to 800+ TVL while still rejecting fixed-pitch phosphor masks!
     const omega0 = (2.0 * Math.PI) / cyclePx;
     let bestMag = 0;
-    const scales = [0.94, 1.0, 1.06];
+    const scales = [0.92, 1.0, 1.08];
     for (let sIdx = 0; sIdx < 3; sIdx++) {
       const omega = omega0 * scales[sIdx];
       let re = 0, im = 0;
