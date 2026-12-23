@@ -208,7 +208,7 @@ function evaluateFrame(data, W, H) {
     yBotCol[x] = bestB;
   }
 
-  // 2. Active CRT glass span & 100-TVL ruler ticks
+  // 2. Active CRT glass span & evenly-spaced 100-TVL ruler ticks
   let colBright = new Float32Array(W), maxB = 1;
   for (let x = 0; x < W; x++) {
     const ym = (yTopCol[x] + yBotCol[x]) >> 1;
@@ -244,25 +244,32 @@ function evaluateFrame(data, W, H) {
     tickSig[x] = c ? s / c : 0;
   }
 
-  let ticks = [];
+  let rawTicks = [];
   const minGap = Math.round((x1000 - xScreenLeft) * 0.095);
   for (let x = xScreenLeft + 12; x < x1000 - 15; x++) {
     const bg = (tickSig[x - 7] + tickSig[x + 7]) * 0.5;
     if (tickSig[x] - bg > 18 && tickSig[x] >= tickSig[x - 1] && tickSig[x] >= tickSig[x + 1]) {
-      if (!ticks.length || x - ticks[ticks.length - 1] > minGap) ticks.push(x);
+      if (!rawTicks.length || x - rawTicks[rawTicks.length - 1] > minGap) rawTicks.push(x);
     }
   }
 
   let pxPer100 = (x1000 - xScreenLeft) / 7.25;
-  if (ticks.length >= 2) {
+  let ticks = rawTicks;
+  if (rawTicks.length >= 2) {
     let diffs = [];
-    for (let k = 1; k < ticks.length; k++) diffs.push(ticks[k] - ticks[k - 1]);
+    for (let k = 1; k < rawTicks.length; k++) diffs.push(rawTicks[k] - rawTicks[k - 1]);
     diffs.sort((a, b) => a - b);
     pxPer100 = diffs[Math.floor(diffs.length / 2)];
+    // Reject any outlier ticks that don't match periodic spacing
+    ticks = rawTicks.filter((t, idx) => {
+      const dPrev = idx > 0 ? Math.abs((t - rawTicks[idx - 1]) - pxPer100) / pxPer100 : 1;
+      const dNext = idx < rawTicks.length - 1 ? Math.abs((rawTicks[idx + 1] - t) - pxPer100) / pxPer100 : 1;
+      return Math.min(dPrev, dNext) < 0.15;
+    });
   }
   const x200 = x1000 - 8.0 * pxPer100;
 
-  // 3. Measure center sharpness
+  // 3. Center sharpness
   let diffSum = 0, n = 0;
   const cxS = Math.round(W * 0.35), cyS = Math.round(H * 0.5), rX = Math.round(W * 0.15), rY = Math.round(H * 0.15);
   for (let y = Math.max(1, cyS - rY); y < Math.min(H - 1, cyS + rY); y += 2) {
@@ -274,7 +281,7 @@ function evaluateFrame(data, W, H) {
   }
   const sharpness = n ? diffSum / (n * 3) : 0;
 
-  // 4. Column-averaged luminance + Glare-Immune Local Detrending (subtracts ambient room reflections!)
+  // 4. Column-averaged luminance
   let colAvg = new Float32Array(W);
   for (let x = 0; x < W; x++) {
     const ym = (yTopCol[x] + yBotCol[x]) >> 1;
@@ -288,46 +295,50 @@ function evaluateFrame(data, W, H) {
     colAvg[x] = c ? s / c : 0;
   }
 
-  // Subtract 9-pixel moving average (erases room reflections!) to isolate pure alternating bar swing
-  let acCol = new Float32Array(W);
-  for (let x = 5; x < W - 5; x++) {
-    let localSum = 0;
-    for (let k = -4; k <= 4; k++) localSum += colAvg[x + k];
-    acCol[x] = Math.abs(colAvg[x] - localSum / 9.0);
-  }
-
+  // 5. Exact Frequency-Locked Goertzel / DFT energy at true bar cycle period: cyclePx = pxPer100 * (13.714 / tvl)
+  //    Measures ONLY the true bar spatial frequency at each TVL — completely ignores wide moire waves & glare!
   const raw = [];
-  const win = Math.max(8, Math.round(pxPer100 * 0.18));
-  const minValidX = xScreenLeft + Math.round(pxPer100 * 0.35);
+  const win = Math.max(10, Math.round(pxPer100 * 0.22));
+  const minValidX = xScreenLeft + Math.round(pxPer100 * 0.30);
   const maxValidX = x1000 - win - 6;
 
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = Math.round(x200 + ((tvl - 200) / 100) * pxPer100);
     if (cx < minValidX || cx > maxValidX) continue;
-    let acSum = 0, cnt = 0;
-    for (let x = cx - win; x <= cx + win; x++) { acSum += acCol[x]; cnt++; }
-    raw.push({ tvl, ac: cnt ? acSum / cnt : 0, cx });
+    const cyclePx = Math.max(2.05, pxPer100 * (13.714 / tvl));
+    const omega = (2.0 * Math.PI) / cyclePx;
+
+    let mean = 0, cnt = 0;
+    for (let dx = -win; dx <= win; dx++) { mean += colAvg[cx + dx]; cnt++; }
+    mean /= Math.max(1, cnt);
+
+    let re = 0, im = 0;
+    for (let dx = -win; dx <= win; dx++) {
+      const v = colAvg[cx + dx] - mean;
+      re += v * Math.cos(omega * dx);
+      im += v * Math.sin(omega * dx);
+    }
+    const toneAmp = (2.0 * Math.hypot(re, im)) / Math.max(1, cnt);
+    const mod = toneAmp / Math.max(25, mean);
+    raw.push({ tvl, mod, cx });
   }
 
-  // Normalize against top-quartile bar AC energy on the left side, then smooth curve to ignore local glare dips
-  const sortedBase = [...raw.slice(0, Math.min(18, raw.length))].sort((a, b) => b.ac - a.ac);
-  const baseAC = Math.max(4.0, sortedBase.slice(0, 5).reduce((a, b) => a + b.ac, 0) / Math.max(1, Math.min(5, sortedBase.length)));
+  const sortedBase = [...raw.slice(0, Math.min(18, raw.length))].sort((a, b) => b.mod - a.mod);
+  const baseMod = Math.max(0.04, sortedBase.slice(0, 5).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(5, sortedBase.length)));
 
   const smoothed = raw.map((pt, idx) => {
     let s = 0, c = 0;
     for (let k = -2; k <= 2; k++) {
-      if (raw[idx + k]) { s += raw[idx + k].ac; c++; }
+      if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
     }
-    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseAC) };
+    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
   });
 
-  // Require sustained drop below 30% for 3 consecutive steps (15 TVL) so a narrow reflection never triggers early
-  let cutoffTVL = 1000, cutoffX = maxValidX, found = false;
+  let cutoffTVL = 1000, cutoffX = maxValidX;
   for (let i = 0; i < smoothed.length - 2; i++) {
-    if (smoothed[i].tvl >= 380 && smoothed[i].normMTF < 0.30 && smoothed[i+1].normMTF < 0.30 && smoothed[i+2].normMTF < 0.30) {
+    if (smoothed[i].tvl >= 380 && smoothed[i].normMTF < 0.25 && smoothed[i+1].normMTF < 0.25 && smoothed[i+2].normMTF < 0.25) {
       cutoffTVL = smoothed[i].tvl;
       cutoffX = smoothed[i].cx;
-      found = true;
       break;
     }
   }
