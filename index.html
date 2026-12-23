@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.034</title>
+<title>TVLTest Analyzer v0.035</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.034 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.035 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -90,7 +90,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.034", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.035", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -282,46 +282,18 @@ function evaluateFrame(data, W, H) {
     }
   }
 
-  // White-Balance-Immune Grid Lock: uses exact xSweepL..xSweepR span & periodic color line spacing (immune to 9300K PVM hue shift!)
-  const sweepSpan = Math.max(200, xSweepR - xSweepL);
-  let pxPer100 = sweepSpan / 8.0;
-  let x200 = xSweepL;
+  // Exact Sweep-Box Geometric Ruler (xSweepL = 200 TVL, xSweepR = 1000 TVL -> 8.0 divisions)
+  const sweepSpan = Math.max(240, xSweepR - xSweepL);
+  const pxPer100 = sweepSpan / 8.0;
+  const x200 = xSweepL;
 
-  if (colorLines.length >= 2) {
-    // Measure periodic spacing between adjacent color lines (filtering out skipped gaps > 1.45 * minGap)
-    const rawGaps = new Array();
-    for (let k = 1; k < colorLines.length; k++) {
-      const g = colorLines[k].x - colorLines[k - 1].x;
-      if (g > sweepSpan * 0.08 && g < sweepSpan * 0.35) rawGaps.push(g);
-    }
-    if (rawGaps.length >= 1) {
-      rawGaps.sort((a, b) => a - b);
-      const baseGap = rawGaps[0];
-      const unitGaps = rawGaps.map(g => g / Math.max(1, Math.round(g / baseGap)));
-      unitGaps.sort((a, b) => a - b);
-      pxPer100 = unitGaps[Math.floor(unitGaps.length / 2)];
-    }
-
-    // Snap x200 to the exact integer grid multiple closest to xSweepL (left edge of sweep = 200 TVL!)
-    const x200Cands = new Array();
-    for (let k = 0; k < colorLines.length; k++) {
-      const stepFromLeft = Math.max(0, Math.min(8, Math.round((colorLines[k].x - xSweepL) / pxPer100)));
-      colorLines[k].tvl = 200 + stepFromLeft * 100;
-      x200Cands.push(colorLines[k].x - stepFromLeft * pxPer100);
-    }
-    x200Cands.sort((a, b) => a - b);
-    x200 = x200Cands[Math.floor(x200Cands.length / 2)];
+  // Label each detected color line by its exact geometric position along xSweepL..xSweepR
+  for (let k = 0; k < colorLines.length; k++) {
+    const step = Math.max(0, Math.min(8, Math.round((colorLines[k].x - x200) / pxPer100)));
+    colorLines[k].tvl = 200 + step * 100;
   }
 
   function tvlToX(targetTVL) {
-    if (colorLines.length >= 3) {
-      for (let k = 0; k < colorLines.length - 1; k++) {
-        const a = colorLines[k], b = colorLines[k + 1];
-        if (targetTVL >= a.tvl && targetTVL <= b.tvl && b.tvl > a.tvl) {
-          return Math.round(a.x + ((targetTVL - a.tvl) / (b.tvl - a.tvl)) * (b.x - a.x));
-        }
-      }
-    }
     return Math.round(x200 + ((targetTVL - 200) / 100) * pxPer100);
   }
 
@@ -337,121 +309,89 @@ function evaluateFrame(data, W, H) {
   }
   const sharpness = n ? diffSum / (n * 3) : 0;
 
-  // 4. Multi-Row Scanline Phase Coherence + Column-Averaged Bar Modulation (sees sub-eye vertical bar lock!)
-  const numStrips = 6;
-  const stripRows = new Array();
-  for (let s = 0; s < numStrips; s++) stripRows.push(new Float32Array(W));
+  // 4. Column-Averaged Luminance across Sweep Box (eliminates horizontal scanline gaps completely!)
   const colAvg = new Float32Array(W);
-
   for (let x = 0; x < W; x++) {
-    const yt = yTopCol[x] + 6, yb = Math.max(yt + 18, yBotCol[x] - 6);
-    const spanY = yb - yt;
-    let totalS = 0, totalC = 0;
-    for (let s = 0; s < numStrips; s++) {
-      const sy0 = Math.round(yt + (s / numStrips) * spanY);
-      const sy1 = Math.round(yt + ((s + 1) / numStrips) * spanY);
-      let ss = 0, sc = 0;
-      for (let y = sy0; y < sy1; y++) {
-        const i = (y * W + x) * 4;
-        const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-        ss += l; sc++; totalS += l; totalC++;
-      }
-      stripRows[s][x] = sc ? ss / sc : 0;
+    const yt = yTopCol[x] + 6, yb = Math.max(yt + 16, yBotCol[x] - 6);
+    let s = 0, c = 0;
+    for (let y = yt; y <= yb; y++) {
+      const i = (y * W + x) * 4;
+      s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+      c++;
     }
-    colAvg[x] = totalC ? totalS / totalC : 0;
+    colAvg[x] = c ? s / c : 0;
   }
 
-  // Mask out +/-6px around each color line
+  // Mask out +/-6px around each thin color fiducial line so only pure black/white bars are measured
   for (const cl of colorLines) {
     const xL = Math.max(0, cl.x - 6), xR = Math.min(W - 1, cl.x + 6);
     const vL = colAvg[xL], vR = colAvg[xR];
     for (let x = xL; x <= xR; x++) {
-      const t = (x - xL) / Math.max(1, xR - xL);
-      colAvg[x] = vL + (vR - vL) * t;
-      for (let s = 0; s < numStrips; s++) {
-        stripRows[s][x] = stripRows[s][xL] + (stripRows[s][xR] - stripRows[s][xL]) * t;
-      }
+      colAvg[x] = vL + ((vR - vL) * (x - xL)) / Math.max(1, xR - xL);
     }
   }
 
-  // 5. Compute Frequency-Locked DFT Bar Energy AND Scanline-to-Scanline Vertical Phase Coherence across 200..1000 TVL
-  const raw = new Array(), win = Math.max(10, Math.round(pxPer100 * 0.22));
+  // 5. Measure True Detrended Michelson Line Contrast (P90 - P10 of local bar oscillation) across 200..1000 TVL
+  const raw = new Array();
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = tvlToX(tvl);
-    if (cx < win + 4 || cx > W - win - 5) continue;
     const cyclePx = pxPer100 * (13.714 / tvl);
-    if (cyclePx < 2.20) continue;
-    const omega = (2.0 * Math.PI) / cyclePx;
+    if (cyclePx < 2.15) continue;
+    const halfWin = Math.max(8, Math.round(Math.max(cyclePx * 2.2, pxPer100 * 0.14)));
+    if (cx < xSweepL + halfWin + 6 || cx > xSweepR - halfWin - 6) continue;
 
-    // Column-averaged bar tone
-    let mean = 0, cnt = 0;
-    for (let dx = -win; dx <= win; dx++) { mean += colAvg[cx + dx]; cnt++; }
-    mean /= Math.max(1, cnt);
-    let re = 0, im = 0;
-    for (let dx = -win; dx <= win; dx++) {
-      const v = colAvg[cx + dx] - mean;
-      re += v * Math.cos(omega * dx);
-      im += v * Math.sin(omega * dx);
-    }
-    const mDft = ((2.0 * Math.hypot(re, im)) / Math.max(1, cnt)) / Math.max(25, mean);
-
-    // Scanline-to-Scanline Phase Coherence: true resolved bars stay vertically aligned across all 6 horizontal strips;
-    // moire & phosphor blur scramble phase across strips!
-    let cohRe = 0, cohIm = 0, cohMag = 0;
-    for (let s = 0; s < numStrips; s++) {
-      let sMean = 0;
-      for (let dx = -win; dx <= win; dx++) sMean += stripRows[s][cx + dx];
-      sMean /= Math.max(1, cnt);
-      let sr = 0, si = 0;
-      for (let dx = -win; dx <= win; dx++) {
-        const sv = stripRows[s][cx + dx] - sMean;
-        sr += sv * Math.cos(omega * dx);
-        si += sv * Math.sin(omega * dx);
+    // Detrend smooth room reflection / CRT vignette using local moving average over 1.5 bar cycles
+    const trendRad = Math.max(2, Math.round(cyclePx * 0.85));
+    const acVals = new Array();
+    let meanLum = 0, mCnt = 0;
+    for (let dx = -halfWin; dx <= halfWin; dx++) {
+      const x = cx + dx;
+      let tSum = 0, tCnt = 0;
+      for (let k = -trendRad; k <= trendRad; k++) {
+        if (x + k >= 0 && x + k < W) { tSum += colAvg[x + k]; tCnt++; }
       }
-      const mag = Math.hypot(sr, si);
-      if (mag > 1e-3) {
-        cohRe += sr / mag;
-        cohIm += si / mag;
-        cohMag += 1;
-      }
+      const trend = tCnt ? tSum / tCnt : colAvg[x];
+      acVals.push(colAvg[x] - trend);
+      meanLum += trend; mCnt++;
     }
-    const phaseCoherence = cohMag > 0 ? Math.hypot(cohRe, cohIm) / cohMag : 0;
-    // Sub-eye optical score = Bar Tone * (Phase Coherence ^ 1.5)
-    const subEyeScore = mDft * Math.pow(phaseCoherence, 1.5);
-    raw.push({ tvl, mod: subEyeScore, mDft, phaseCoherence, cx });
+    meanLum = Math.max(30, meanLum / Math.max(1, mCnt));
+    acVals.sort((a, b) => a - b);
+    const p10 = acVals[Math.floor(acVals.length * 0.12)];
+    const p90 = acVals[Math.floor(acVals.length * 0.88)];
+    // Michelson line contrast = peak-to-valley line swing / (2 * mean luminance)
+    const michelson = Math.max(0, (p90 - p10) / (2.0 * meanLum));
+    raw.push({ tvl, mod: michelson, cx });
   }
 
-  const interior = raw.filter(p => p.tvl >= 310 && p.tvl <= 460);
-  const basePool = interior.length >= 4 ? interior : raw.slice(0, Math.min(12, raw.length));
+  // Normalize against clean resolved bar region (280..420 TVL, well clear of the 200 TVL left border!)
+  const refRegion = raw.filter(p => p.tvl >= 280 && p.tvl <= 420);
+  const basePool = refRegion.length >= 4 ? refRegion : raw.slice(0, Math.min(10, raw.length));
   const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
-  const baseMod = Math.max(0.015, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
+  const baseMod = Math.max(0.04, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
 
   const profile = raw.map((pt, idx) => {
     let s = 0, c = 0;
-    for (let k = -3; k <= 3; k++) if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
+    for (let k = -2; k <= 2; k++) if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
     return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
   });
 
-  // Check if bars are still strongly resolved near 650+ TVL (triggers Auto-2x zoom if camera is far away)
-  const hiBars = profile.filter(p => p.tvl >= 630 && p.tvl <= 700);
-  const needsHighResZoom = hiBars.length > 0 && (hiBars.reduce((a, b) => a + b.normMTF, 0) / hiBars.length) > 0.48;
-
   const cutoff = computeCutoffFromProfile(profile, W);
-  return { yTopCol, yBotCol, colorLines, hasTrueGreen: true, needsHighResZoom, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
+  return { yTopCol, yBotCol, colorLines, hasTrueGreen: true, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
 }
 
+// Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
 function computeCutoffFromProfile(profile, W) {
   let peakIdx = -1;
   for (let i = 0; i < profile.length; i++) {
-    if (profile[i].tvl >= 350 && profile[i].tvl <= 880 && profile[i].normMTF >= 0.36) peakIdx = i;
+    if (profile[i].tvl >= 300 && profile[i].normMTF >= 0.55) peakIdx = i;
     if (peakIdx >= 0 && i > peakIdx + 2 &&
-        profile[i].normMTF <= 0.25 && profile[i-1].normMTF <= 0.25 && profile[i-2].normMTF <= 0.25) break;
+        profile[i].normMTF <= 0.22 && profile[i-1].normMTF <= 0.22 && profile[i-2].normMTF <= 0.22) break;
   }
   let tvl = profile.length ? profile[profile.length - 1].tvl : 1000;
-  let cx = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.8);
+  let cx = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.85);
   if (peakIdx >= 0) {
     for (let j = peakIdx; j < profile.length - 2; j++) {
-      if (profile[j].normMTF <= 0.25 && profile[j + 1].normMTF <= 0.25 && profile[j + 2].normMTF <= 0.25) {
+      if (profile[j].normMTF <= 0.22 && profile[j + 1].normMTF <= 0.22 && profile[j + 2].normMTF <= 0.22) {
         tvl = profile[j].tvl; cx = profile[j].cx; break;
       }
     }
@@ -462,7 +402,7 @@ function computeCutoffFromProfile(profile, W) {
 function fuseMultiFrameResults(topShots) {
   if (topShots.length >= 6) {
     const byTvl = [...topShots].sort((a, b) => a.res.cutoffTVL - b.res.cutoffTVL);
-    topShots = byTvl.slice(2, byTvl.length - 2);
+    topShots = byTvl.slice(1, byTvl.length - 1);
   }
   const base = topShots[0].res;
   const W = mainCanvas.width;
@@ -563,7 +503,7 @@ const x = 26 + ((tvl - 200) / 800) * (W - 40);
 gctx.beginPath(); gctx.moveTo(x, 10); gctx.lineTo(x, H - 22); gctx.stroke();
 gctx.fillStyle = '#8b949e'; gctx.font = '11px sans-serif'; gctx.fillText(tvl, x - 11, H - 7);
 }
-const y26 = (H - 22) - 0.26 * (H - 34);
+const y26 = (H - 22) - 0.22 * (H - 34);
 gctx.strokeStyle = 'rgba(248, 81, 73, 0.5)'; gctx.setLineDash([4, 4]);
 gctx.beginPath(); gctx.moveTo(26, y26); gctx.lineTo(W - 14, y26); gctx.stroke(); gctx.setLineDash([]);
 gctx.strokeStyle = '#58a6ff'; gctx.lineWidth = 2.5; gctx.beginPath();
