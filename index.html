@@ -282,6 +282,10 @@ function evaluateFrame(data, W, H) {
       return Math.min(dPrev, dNext) < 0.15;
     });
   }
+  if (ticks.length >= 4) {
+    const est1000 = ticks[ticks.length - 1] + pxPer100;
+    if (Math.abs(est1000 - x1000) < pxPer100 * 1.4) x1000 = Math.round(est1000);
+  }
   const x200 = x1000 - 8.0 * pxPer100;
 
   // 3. Center sharpness
@@ -338,18 +342,7 @@ function evaluateFrame(data, W, H) {
     raw.push({ tvl, mod, cx });
   }
 
-  const sortedBase = [...raw.slice(0, Math.min(18, raw.length))].sort((a, b) => b.mod - a.mod);
-  const baseMod = Math.max(0.04, sortedBase.slice(0, 5).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(5, sortedBase.length)));
-
-  const smoothed = raw.map((pt, idx) => {
-    let s = 0, c = 0;
-    for (let k = -2; k <= 2; k++) {
-      if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
-    }
-    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
-  });
-
-  // Measure ruler spacing regularity (0..1) so background noise never triggers auto-lock
+  // Measure ruler spacing regularity (0..1)
   let rulerConfidence = 0;
   if (ticks.length >= 4) {
     let errSum = 0;
@@ -359,26 +352,39 @@ function evaluateFrame(data, W, H) {
     rulerConfidence = Math.max(0, 1.0 - (errSum / (ticks.length - 1)) * 4.0);
   }
 
-  // Reject frequencies past camera Nyquist alias limit (cyclePx < 2.95 px)
-  const validProfile = smoothed.filter(pt => (pxPer100 * (13.714 / pt.tvl)) >= 2.95);
+  // Reject camera Nyquist alias frequencies (cyclePx < 2.95 px)
+  const validRaw = raw.filter(pt => (pxPer100 * (13.714 / pt.tvl)) >= 2.95);
 
-  // Find the last true resolved bar peak (normMTF >= 0.30) followed by sustained collapse (< 0.16)
+  // Normalize against interior sweep bars (310..460 TVL) so the 200 TVL left border never crushes the curve
+  const interior = validRaw.filter(pt => pt.tvl >= 310 && pt.tvl <= 460);
+  const basePool = interior.length >= 4 ? interior : validRaw.slice(0, Math.min(12, validRaw.length));
+  const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
+  const baseMod = Math.max(0.02, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
+
+  // Smooth over +/-15 TVL (7 samples)
+  const validProfile = validRaw.map((pt, idx) => {
+    let s = 0, c = 0;
+    for (let k = -3; k <= 3; k++) {
+      if (validRaw[idx + k]) { s += validRaw[idx + k].mod; c++; }
+    }
+    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
+  });
+
+  // Find the last resolved peak (>= 0.45) and mark the 28% MTF crossing immediately following it
+  let lastPeakIdx = -1;
+  for (let i = 0; i < validProfile.length; i++) {
+    if (validProfile[i].tvl >= 330 && validProfile[i].normMTF >= 0.45) lastPeakIdx = i;
+  }
+
   let cutoffTVL = validProfile.length ? validProfile[validProfile.length - 1].tvl : 1000;
   let cutoffX = validProfile.length ? validProfile[validProfile.length - 1].cx : maxValidX;
+  const searchStart = Math.max(0, lastPeakIdx);
 
-  for (let i = 0; i < validProfile.length - 2; i++) {
-    if (validProfile[i].tvl >= 360 && validProfile[i].normMTF >= 0.32) {
-      for (let j = i + 1; j < Math.min(validProfile.length - 1, i + 14); j++) {
-        if (validProfile[j].normMTF <= 0.14 && validProfile[j + 1].normMTF <= 0.14) {
-          const maxAfter = Math.max(...validProfile.slice(j, Math.min(validProfile.length, j + 16)).map(p => p.normMTF));
-          if (maxAfter < 0.26) {
-            cutoffTVL = validProfile[j].tvl;
-            cutoffX = validProfile[j].cx;
-            i = validProfile.length;
-            break;
-          }
-        }
-      }
+  for (let j = searchStart; j < validProfile.length - 1; j++) {
+    if (validProfile[j].tvl >= 350 && validProfile[j].normMTF <= 0.28 && validProfile[j + 1].normMTF <= 0.28) {
+      cutoffTVL = validProfile[j].tvl;
+      cutoffX = validProfile[j].cx;
+      break;
     }
   }
 
@@ -412,7 +418,7 @@ let passCounter = 0;
 document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.006", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.007", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
