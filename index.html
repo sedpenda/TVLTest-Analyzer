@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.073</title>
+<title>TVLTest Analyzer v0.074</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.073 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.074 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.073", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.074", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -533,9 +533,10 @@ function evaluateFrame(data, W, H) {
     }
     const localRough = (d1Cnt ? diff1 / d1Cnt : 0) / meanLum;
 
-    // Fuse 3-bin spectral bar energy (75%) + moire-sensitive local roughness (25%), scaled by grey-crush span
-    const combinedSignal = (0.75 * toneMod + 0.25 * localRough) * (0.80 + 0.20 * Math.min(1.5, lumaSpan));
-    raw.push({ tvl, mod: combinedSignal, cx });
+    const greyScale = 0.80 + 0.20 * Math.min(1.5, lumaSpan);
+    const pureDft = toneMod * greyScale;
+    const combinedSignal = (0.75 * toneMod + 0.25 * localRough) * greyScale;
+    raw.push({ tvl, mod: combinedSignal, pureDft, localRough, cx });
   }
 
   // Normalize against clean resolved bar region (280..420 TVL, well clear of the 200 TVL left border!)
@@ -544,10 +545,18 @@ function evaluateFrame(data, W, H) {
   const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
   const baseMod = Math.max(0.025, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
 
+  const sortedDft = [...basePool].sort((a, b) => b.pureDft - a.pureDft);
+  const baseDft = Math.max(0.02, sortedDft.slice(0, 4).reduce((a, b) => a + b.pureDft, 0) / Math.max(1, Math.min(4, sortedDft.length)));
+
   const profile = raw.map((pt, idx) => {
-    let s = 0, c = 0;
-    for (let k = -2; k <= 2; k++) if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
-    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
+    let s = 0, sd = 0, c = 0;
+    for (let k = -3; k <= 3; k++) if (raw[idx + k]) { s += raw[idx + k].mod; sd += raw[idx + k].pureDft; c++; }
+    return {
+      tvl: pt.tvl,
+      cx: pt.cx,
+      normMTF: Math.min(1, (s / c) / baseMod),
+      pureNorm: Math.min(1, (sd / c) / baseDft)
+    };
   });
 
   const cutoff = computeCutoffFromProfile(profile, W, pxPer100);
@@ -558,26 +567,38 @@ function evaluateFrame(data, W, H) {
 function computeCutoffFromProfile(profile, W, pxPer100) {
   const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 2.50)) : 800;
 
-  let seenResolved = false;
-  let lastGoodIdx = -1;
-  let tvl = profile.length ? profile[profile.length - 1].tvl : 1000;
-  let cx = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.85);
-
+  // A. Pure-DFT cutoff (ignores fixed-pitch 27" RGB aperture grille stripes -> nails ~585-615 TVL Sony!)
+  let dftResolved = false, lastDftIdx = -1, pureDftCutoff = 1000;
   for (let i = 0; i < profile.length; i++) {
     if (profile[i].tvl > opticCeiling) break;
-    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.24) {
-      seenResolved = true;
-      lastGoodIdx = i;
+    const v = profile[i].pureNorm !== undefined ? profile[i].pureNorm : profile[i].normMTF;
+    if (profile[i].tvl >= 360 && v >= 0.28) { dftResolved = true; lastDftIdx = i; }
+    if (dftResolved && profile[i].tvl >= 500 && i >= lastDftIdx + 5) {
+      let drop = true;
+      for (let k = 0; k < 5; k++) {
+        const vk = profile[i - k].pureNorm !== undefined ? profile[i - k].pureNorm : profile[i - k].normMTF;
+        if (vk > 0.16) { drop = false; break; }
+      }
+      if (drop) {
+        pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
+        break;
+      }
     }
-    // Keep advancing lastGoodIdx across active moire interference rings (>= 0.145) before true blackout!
-    if (seenResolved && profile[i].tvl >= 500 && profile[i].normMTF >= 0.185) {
-      lastGoodIdx = i;
-    }
-    // Lock cutoff once BOTH bars and moire interference collapse permanently (<= 0.135 for 6 steps = 30 TVL)
+  }
+  if (pureDftCutoff === 1000 && lastDftIdx >= 0) pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
+
+  // B. Moire-ring + roughness cutoff (captures 13" dot-trio broadcast monitor ~740-750 TVL moire ring!)
+  let seenResolved = false, lastGoodIdx = -1, moireCutoff = 1000;
+  let blackoutTvl = null;
+  for (let i = 0; i < profile.length; i++) {
+    if (profile[i].tvl > opticCeiling) break;
+    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= 0.08) blackoutTvl = profile[i].tvl;
+    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.24) { seenResolved = true; lastGoodIdx = i; }
+    if (seenResolved && profile[i].tvl >= 500 && profile[i].normMTF >= 0.19) { lastGoodIdx = i; }
     if (seenResolved && profile[i].tvl >= 520 && i >= lastGoodIdx + 6) {
       let sustainedDrop = true;
       for (let k = 0; k < 6; k++) {
-        if (profile[i - k].normMTF > 0.155) { sustainedDrop = false; break; }
+        if (profile[i - k].normMTF > 0.16) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
         const ahead = profile.slice(i + 1, Math.min(profile.length, i + 21)).filter(p => p.tvl <= opticCeiling);
@@ -586,22 +607,130 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         for (let b = 0; b < 4; b++) {
           if (profile[i - b].normMTF > 0.088) { hitBlackout = false; break; }
         }
-        if (hitBlackout || maxAhead < 0.195) {
-          const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
-          tvl = profile[cutIdx].tvl;
-          cx = profile[cutIdx].cx;
-          return { tvl, cx };
+        if (hitBlackout || maxAhead < 0.20) {
+          moireCutoff = profile[Math.min(profile.length - 1, lastGoodIdx + 1)].tvl;
+          break;
         }
       }
     }
   }
+  if (moireCutoff === 1000 && lastGoodIdx >= 0) moireCutoff = profile[Math.min(profile.length - 1, lastGoodIdx + 1)].tvl;
 
-  if (lastGoodIdx >= 0) {
-    const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
-    tvl = profile[cutIdx].tvl;
-    cx = profile[cutIdx].cx;
+  // C. High-band mask-stripe carrier ratio (750..830 TVL roughness vs 450..550 TVL bar energy)
+  const midBand = profile.filter(p => p.tvl >= 450 && p.tvl <= 550);
+  const hiBand = profile.filter(p => p.tvl >= 750 && p.tvl <= 830);
+  const midMean = midBand.length ? midBand.reduce((a, b) => a + b.normMTF, 0) / midBand.length : 0.5;
+  const hiMean = hiBand.length ? hiBand.reduce((a, b) => a + b.normMTF, 0) / hiBand.length : 0.08;
+  const maskCarrierRatio = Number((hiMean / Math.max(0.15, midMean)).toFixed(3));
+
+  const finalTvl = (maskCarrierRatio > 0.22 && pureDftCutoff < 680) ? pureDftCutoff : moireCutoff;
+  const matchPt = profile.find(p => p.tvl >= finalTvl) || profile[profile.length - 1];
+  return {
+    tvl: finalTvl,
+    cx: matchPt ? matchPt.cx : Math.round(W * 0.85),
+    pureDftCutoff,
+    moireCutoff,
+    blackoutTvl,
+    maskCarrierRatio
+  };
+}
+
+function fuseMultiFrameResults(topShots) {
+  if (topShots.length >= 6) {
+    const byTvl = [...topShots].sort((a, b) => a.res.cutoffTVL - b.res.cutoffTVL);
+    topShots = byTvl.slice(1, byTvl.length - 1);
   }
-  return { tvl, cx };
+  const base = topShots[0].res;
+  const W = mainCanvas.width;
+  const mapByTVL = new Map();
+  for (const s of topShots) {
+    for (const pt of s.res.profile) {
+      if (!mapByTVL.has(pt.tvl)) mapByTVL.set(pt.tvl, { sumMTF: 0, sumPure: 0, sumCX: 0, n: 0 });
+      const entry = mapByTVL.get(pt.tvl);
+      entry.sumMTF += pt.normMTF;
+      entry.sumPure += (pt.pureNorm !== undefined ? pt.pureNorm : pt.normMTF);
+      entry.sumCX += pt.cx;
+      entry.n++;
+    }
+  }
+  const fusedProfile = new Array();
+  for (const [tvl, e] of [...mapByTVL.entries()].sort((a, b) => a[0] - b[0])) {
+    fusedProfile.push({ tvl, cx: Math.round(e.sumCX / e.n), normMTF: e.sumMTF / e.n, pureNorm: e.sumPure / e.n });
+  }
+  const cutoff = computeCutoffFromProfile(profile, W, pxPer100);
+  return { yTopCol, yBotCol, xSweepL, shutterUniformity, colorLines, hasTrueGreen: true, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
+}
+
+// Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
+function computeCutoffFromProfile(profile, W, pxPer100) {
+  const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 2.50)) : 800;
+
+  // A. Pure-DFT cutoff (ignores fixed-pitch 27" RGB aperture grille stripes -> nails ~585-615 TVL Sony!)
+  let dftResolved = false, lastDftIdx = -1, pureDftCutoff = 1000;
+  for (let i = 0; i < profile.length; i++) {
+    if (profile[i].tvl > opticCeiling) break;
+    const v = profile[i].pureNorm !== undefined ? profile[i].pureNorm : profile[i].normMTF;
+    if (profile[i].tvl >= 360 && v >= 0.28) { dftResolved = true; lastDftIdx = i; }
+    if (dftResolved && profile[i].tvl >= 500 && i >= lastDftIdx + 5) {
+      let drop = true;
+      for (let k = 0; k < 5; k++) {
+        const vk = profile[i - k].pureNorm !== undefined ? profile[i - k].pureNorm : profile[i - k].normMTF;
+        if (vk > 0.16) { drop = false; break; }
+      }
+      if (drop) {
+        pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
+        break;
+      }
+    }
+  }
+  if (pureDftCutoff === 1000 && lastDftIdx >= 0) pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
+
+  // B. Moire-ring + roughness cutoff (captures 13" dot-trio broadcast monitor ~740-750 TVL moire ring!)
+  let seenResolved = false, lastGoodIdx = -1, moireCutoff = 1000;
+  let blackoutTvl = null;
+  for (let i = 0; i < profile.length; i++) {
+    if (profile[i].tvl > opticCeiling) break;
+    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= 0.08) blackoutTvl = profile[i].tvl;
+    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.24) { seenResolved = true; lastGoodIdx = i; }
+    if (seenResolved && profile[i].tvl >= 500 && profile[i].normMTF >= 0.19) { lastGoodIdx = i; }
+    if (seenResolved && profile[i].tvl >= 520 && i >= lastGoodIdx + 6) {
+      let sustainedDrop = true;
+      for (let k = 0; k < 6; k++) {
+        if (profile[i - k].normMTF > 0.16) { sustainedDrop = false; break; }
+      }
+      if (sustainedDrop) {
+        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 21)).filter(p => p.tvl <= opticCeiling);
+        const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
+        let hitBlackout = true;
+        for (let b = 0; b < 4; b++) {
+          if (profile[i - b].normMTF > 0.088) { hitBlackout = false; break; }
+        }
+        if (hitBlackout || maxAhead < 0.20) {
+          moireCutoff = profile[Math.min(profile.length - 1, lastGoodIdx + 1)].tvl;
+          break;
+        }
+      }
+    }
+  }
+  if (moireCutoff === 1000 && lastGoodIdx >= 0) moireCutoff = profile[Math.min(profile.length - 1, lastGoodIdx + 1)].tvl;
+
+  // C. High-band mask-stripe carrier ratio (750..830 TVL roughness vs 450..550 TVL bar energy)
+  const midBand = profile.filter(p => p.tvl >= 450 && p.tvl <= 550);
+  const hiBand = profile.filter(p => p.tvl >= 750 && p.tvl <= 830);
+  const midMean = midBand.length ? midBand.reduce((a, b) => a + b.normMTF, 0) / midBand.length : 0.5;
+  const hiMean = hiBand.length ? hiBand.reduce((a, b) => a + b.normMTF, 0) / hiBand.length : 0.08;
+  const maskCarrierRatio = Number((hiMean / Math.max(0.15, midMean)).toFixed(3));
+
+  const finalTvl = (maskCarrierRatio > 0.22 && pureDftCutoff < 680) ? pureDftCutoff : moireCutoff;
+  const matchPt = profile.find(p => p.tvl >= finalTvl) || profile[profile.length - 1];
+  return {
+    tvl: finalTvl,
+    cx: matchPt ? matchPt.cx : Math.round(W * 0.85),
+    pureDftCutoff,
+    moireCutoff,
+    blackoutTvl,
+    maskCarrierRatio
+  };
 }
 
 function fuseMultiFrameResults(topShots) {
@@ -635,6 +764,7 @@ function fuseMultiFrameResults(topShots) {
     sharpness: avgSharp,
     cutoffTVL: cutoff.tvl,
     cutoffX: cutoff.cx,
+    diag: cutoff,
     profile: fusedProfile
   };
 }
@@ -763,6 +893,10 @@ error_tvl: known ? (res.cutoffTVL - known) : null,
 sharpness: Number(res.sharpness.toFixed(2)),
 pxPer100: Number(res.pxPer100.toFixed(1)),
     est_spot_pct_height: Number((106.0 / res.cutoffTVL).toFixed(4)),
+    pure_dft_cutoff_tvl: res.diag ? res.diag.pureDftCutoff : null,
+    moire_ring_cutoff_tvl: res.diag ? res.diag.moireCutoff : null,
+    blackout_floor_tvl: res.diag ? res.diag.blackoutTvl : null,
+    mask_carrier_ratio: res.diag ? res.diag.maskCarrierRatio : null,
     est_spot_mm: (parseFloat(document.getElementById('diagInchInput').value) > 0)
       ? Number(((parseFloat(document.getElementById('diagInchInput').value) * 25.4 * 0.60) * (1.06 / res.cutoffTVL)).toFixed(3))
       : null,
