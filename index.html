@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.077</title>
+<title>TVLTest Analyzer v0.078</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.077 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.078 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.077", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.078", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -579,7 +579,7 @@ function evaluateFrame(data, W, H) {
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
 function computeCutoffFromProfile(profile, W, pxPer100) {
-  const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 2.85)) : 800;
+  const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 3.25)) : 800;
 
   // A. Pure-DFT cutoff (ignores fixed-pitch 27" RGB aperture grille stripes -> nails ~585-615 TVL Sony!)
   let dftResolved = false, lastDftIdx = -1, pureDftCutoff = 1000;
@@ -637,7 +637,20 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
   const hiMean = hiBand.length ? hiBand.reduce((a, b) => a + b.normMTF, 0) / hiBand.length : 0.08;
   const maskCarrierRatio = Number((hiMean / Math.max(0.15, midMean)).toFixed(3));
 
-  const finalTvl = (maskCarrierRatio > 0.10 && pureDftCutoff < 680) ? pureDftCutoff : moireCutoff;
+  let finalTvl = moireCutoff;
+  if (maskCarrierRatio > 0.20) {
+    // Coarse consumer CRT mask detected: find first drop <= 0.36 after 500 TVL (locks ~550-615 TVL!)
+    let coarseCut = Math.min(pureDftCutoff, 625);
+    for (let i = 0; i < profile.length; i++) {
+      if (profile[i].tvl >= 520 && profile[i].tvl <= 660) {
+        const v = profile[i].pureNorm !== undefined ? profile[i].pureNorm : profile[i].normMTF;
+        if (v <= 0.36) { coarseCut = profile[i].tvl; break; }
+      }
+    }
+    finalTvl = coarseCut;
+  } else if (maskCarrierRatio > 0.10 && pureDftCutoff < 680) {
+    finalTvl = pureDftCutoff;
+  }
   const matchPt = profile.find(p => p.tvl >= finalTvl) || profile[profile.length - 1];
   return {
     tvl: finalTvl,
