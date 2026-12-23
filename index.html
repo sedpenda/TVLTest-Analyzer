@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.026</title>
+<title>TVLTest Analyzer v0.027</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.026 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.027 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -59,7 +59,7 @@
           <div class="bar-bg"><div class="bar-fill" id="focusBar"></div></div>
         </div>
         <div class="meter">
-          <div style="display:flex;justify-content:space-between;"><span>Chart Lock</span><b id="rulerLbl">Searching</b></div>
+          <div style="display:flex;justify-content:space-between;"><span>Reference Data</span><b id="rulerLbl">0%</b></div>
           <div class="bar-bg"><div class="bar-fill" id="rulerBar"></div></div>
         </div>
       </div>
@@ -82,18 +82,19 @@
   </div>
 </div>
 <script>
-let stream = null, liveTimer = null, readyStreak = 0, sessionPasses = {}, passCounter = 0;
+let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
+const TARGET_REFS = 12;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.026", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.027", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'tvl_v019_' + passCounter + 'passes.json';
+  a.download = 'tvl_v027_' + passCounter + 'passes.json';
   a.click();
 };
 
@@ -105,9 +106,10 @@ document.getElementById('camBtn').onclick = async () => {
     });
     vid.srcObject = stream; await vid.play();
     mainCanvas.width = vid.videoWidth || 1920; mainCanvas.height = vid.videoHeight || 1080;
-    readyStreak = 0;
+    refFrames = new Array();
     document.getElementById('camBtn').textContent = 'Stop Camera';
     document.getElementById('snapBtn').style.display = 'inline-block';
+    document.getElementById('snapBtn').textContent = 'Finish Now';
     livePreviewLoop();
   } catch (err) { alert('Camera error: ' + err.message); }
 };
@@ -128,61 +130,50 @@ function livePreviewLoop() {
   mctx.drawImage(vid, 0, 0, W, H);
   const rawFrame = mctx.getImageData(0, 0, W, H);
   const res = evaluateFrame(rawFrame.data, W, H);
-  updateMeters(res.sharpness, res.colorLines.length);
+
+  if (res.sharpness >= 19.0 && res.hasTrueGreen && res.colorLines.length >= 6 && res.gridUniformity >= 0.85) {
+    refFrames.push({ frame: rawFrame, res });
+  }
+
+  const pct = Math.min(100, Math.round((refFrames.length / TARGET_REFS) * 100));
+  updateMeters(res.sharpness, pct);
   drawColorOverlay(res);
 
   const banner = document.getElementById('scanBanner');
-  if (res.sharpness >= 20 && res.colorLines.length >= 6) {
-    readyStreak++;
+  if (refFrames.length >= TARGET_REFS) {
+    finalizeMultiRefScan();
+    return;
+  } else if (refFrames.length > 0) {
     banner.style.color = '#3fb950';
-    banner.textContent = 'Chart locked! Capturing automatically...';
-    if (readyStreak >= 2) {
-      runBurstAndStop();
-      return;
-    }
+    banner.textContent = 'Collecting reference data: ' + pct + '% (' + refFrames.length + '/' + TARGET_REFS + ' frames)... hold steady';
   } else {
-    readyStreak = 0;
     banner.style.color = '#58a6ff';
-    if (res.colorLines.length < 3) {
-      banner.textContent = 'Point camera at the Horizontal Sweep chart so all TVL bars fit in view';
-    } else {
-      banner.textContent = 'Hold steady or tap screen to sharpen camera focus...';
-    }
+    banner.textContent = !res.hasTrueGreen
+      ? 'Point camera squarely at the Horizontal Sweep chart (center green marker not locked)'
+      : res.colorLines.length < 6
+        ? 'Move back slightly so more of the horizontal chart fits in view'
+        : 'Hold steady or tap screen to sharpen camera focus...';
   }
   liveTimer = requestAnimationFrame(livePreviewLoop);
 }
 
-async function runBurstAndStop() {
-  if (!stream) return;
-  if (liveTimer) cancelAnimationFrame(liveTimer);
-  const W = mainCanvas.width, H = mainCanvas.height;
-  const banner = document.getElementById('scanBanner');
-  banner.style.color = '#d29922';
-  banner.textContent = 'Capturing 8 frames for multi-shot fusion...';
-
-  const shots = new Array();
-  for (let i = 0; i < 8; i++) {
-    mctx.drawImage(vid, 0, 0, W, H);
-    const frame = mctx.getImageData(0, 0, W, H);
-    const res = evaluateFrame(frame.data, W, H);
-    shots.push({ frame, res });
-    await new Promise(r => setTimeout(r, 35));
-  }
+function finalizeMultiRefScan() {
   stopCamera();
-
-  // Keep top 5 sharpest frames and fuse their 3-metric MTF curves into one noise-free master curve!
-  shots.sort((a, b) => b.res.sharpness - a.res.sharpness);
-  const sharpOnly = shots.filter(s => s.res.sharpness >= 20.0 && s.res.colorLines.length >= 6);
-  const topN = (sharpOnly.length >= 2 ? sharpOnly : shots).slice(0, 5);
-  const fusedRes = fuseMultiFrameResults(topN);
-  const burstTVLs = topN.map(s => s.res.cutoffTVL);
-
+  const banner = document.getElementById('scanBanner');
+  if (!refFrames.length) {
+    banner.style.color = '#d29922';
+    banner.textContent = 'Not enough valid reference frames captured - try again';
+    return;
+  }
+  refFrames.sort((a, b) => b.res.sharpness - a.res.sharpness);
+  const fusedRes = fuseMultiFrameResults(refFrames);
+  const frameTVLs = refFrames.map(s => s.res.cutoffTVL);
   banner.style.color = '#3fb950';
-  banner.textContent = '8-Frame Fusion Complete (Camera stopped) - Tap "Start Camera Scan" for another';
-  renderFinalResult(topN[0].frame, fusedRes, burstTVLs);
+  banner.textContent = '100% Reference Data Locked (' + refFrames.length + ' frames) - Camera stopped';
+  renderFinalResult(refFrames[0].frame, fusedRes, frameTVLs);
 }
 
-document.getElementById('snapBtn').onclick = runBurstAndStop;
+document.getElementById('snapBtn').onclick = finalizeMultiRefScan;
 
 document.getElementById('uploadBtn').onclick = () => document.getElementById('fileInput').click();
 document.getElementById('fileInput').onchange = e => {
@@ -196,7 +187,8 @@ document.getElementById('fileInput').onchange = e => {
       mctx.drawImage(img, 0, 0, mainCanvas.width, mainCanvas.height);
       const rawFrame = mctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
       const res = evaluateFrame(rawFrame.data, mainCanvas.width, mainCanvas.height);
-      renderFinalResult(rawFrame, res, [res.cutoffTVL]);
+      updateMeters(res.sharpness, 100);
+      renderFinalResult(rawFrame, res, new Array(res.cutoffTVL));
     }; img.src = ev.target.result;
   }; r.readAsDataURL(f);
 };
@@ -279,21 +271,22 @@ function evaluateFrame(data, W, H) {
       rawDiffs.sort((a, b) => a - b);
       pxPer100 = rawDiffs[Math.floor(rawDiffs.length / 2)];
     }
-    // Find the line closest to Pure Green (100..145 deg) -> 600 TVL center anchor
+    // Strictly require Pure Green (105..140 deg) for 600 TVL center anchor
     let greenIdx = -1, bestGreenErr = 999;
     for (let k = 0; k < colorLines.length; k++) {
       const h = colorLines[k].hue > 310 ? 0 : colorLines[k].hue;
       const err = Math.abs(h - 122);
-      if (err <= 24 && err < bestGreenErr) { bestGreenErr = err; greenIdx = k; }
+      if (err <= 18 && err < bestGreenErr) { bestGreenErr = err; greenIdx = k; }
     }
-    if (greenIdx < 0) {
-      // Fallback: pick the line closest to horizontal center of the frame
-      let bestCenterDist = 1e9;
-      for (let k = 0; k < colorLines.length; k++) {
-        const d = Math.abs(colorLines[k].x - W * 0.5);
-        if (d < bestCenterDist) { bestCenterDist = d; greenIdx = k; }
-      }
+    var hasTrueGreen = (greenIdx >= 0);
+    var gridUniformity = 0;
+    if (rawDiffs.length >= 3) {
+      let errSum = 0;
+      for (const d of rawDiffs) errSum += Math.abs(d - pxPer100) / pxPer100;
+      gridUniformity = Math.max(0, 1.0 - (errSum / rawDiffs.length) * 3.0);
     }
+    if (greenIdx < 0) greenIdx = Math.floor(colorLines.length / 2);
+
     // Assign consecutive 100-TVL steps outward from the 600 TVL green line
     const x200Votes = new Array();
     for (let k = 0; k < colorLines.length; k++) {
@@ -411,7 +404,7 @@ function evaluateFrame(data, W, H) {
   });
 
   const cutoff = computeCutoffFromProfile(profile, W);
-  return { yTopCol, yBotCol, colorLines, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
+  return { yTopCol, yBotCol, colorLines, hasTrueGreen: !!hasTrueGreen, gridUniformity: gridUniformity || 0, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
 }
 
 function computeCutoffFromProfile(profile, W) {
@@ -465,16 +458,18 @@ function fuseMultiFrameResults(topShots) {
   };
 }
 
-function updateMeters(sharpness, lineCount) {
-const fBar = document.getElementById('focusBar');
-fBar.style.width = Math.min(100, Math.round((sharpness / 20) * 100)) + '%';
-fBar.style.background = sharpness >= 14 ? '#3fb950' : sharpness >= 8 ? '#d29922' : '#f85149';
-document.getElementById('focusLbl').textContent = sharpness >= 14 ? 'Sharp' : sharpness >= 8 ? 'Soft' : 'Blurry';
-const rBar = document.getElementById('rulerBar');
-rBar.style.width = Math.min(100, Math.round((lineCount / 5) * 100)) + '%';
-rBar.style.background = lineCount >= 3 ? '#3fb950' : '#d29922';
-document.getElementById('rulerLbl').textContent = lineCount >= 3 ? 'Locked (' + lineCount + ')' : 'Searching';
+function updateMeters(sharpness, refPct) {
+  const fBar = document.getElementById('focusBar');
+  fBar.style.width = Math.min(100, Math.round((sharpness / 22) * 100)) + '%';
+  fBar.style.background = sharpness >= 19 ? '#3fb950' : sharpness >= 11 ? '#d29922' : '#f85149';
+  document.getElementById('focusLbl').textContent = sharpness >= 19 ? 'Sharp' : sharpness >= 11 ? 'Soft' : 'Blurry';
+
+  const rBar = document.getElementById('rulerBar');
+  rBar.style.width = Math.min(100, refPct) + '%';
+  rBar.style.background = refPct >= 100 ? '#3fb950' : refPct > 0 ? '#58a6ff' : '#21262d';
+  document.getElementById('rulerLbl').textContent = refPct + '%';
 }
+
 function drawColorOverlay(res) {
 const W = mainCanvas.width;
 for (const cl of res.colorLines) {
