@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.047</title>
+<title>TVLTest Analyzer v0.048</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.047 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.048 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.047", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.048", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -354,34 +354,34 @@ function evaluateFrame(data, W, H) {
     }
   }
 
-  // 5. Measure True Detrended Michelson Line Contrast (P90 - P10 of local bar oscillation) across 200..1000 TVL
+  // 5. Frequency-Locked DFT Bar Energy at exact test-bar spatial period cyclePx(tvl)
+  //    (Completely rejects constant-pitch physical RGB phosphor stripes on large 27"-36" CRTs!)
   const raw = new Array();
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = tvlToX(tvl);
     const cyclePx = pxPer100 * (13.714 / tvl);
-    if (cyclePx < 2.55) continue;
-    const halfWin = Math.max(8, Math.round(Math.max(cyclePx * 2.2, pxPer100 * 0.14)));
+    if (cyclePx < 2.25) continue;
+    const halfWin = Math.max(10, Math.round(Math.max(cyclePx * 2.5, pxPer100 * 0.18)));
     if (cx < xSweepL + halfWin + 6 || cx > xSweepR - halfWin - 6) continue;
 
-    // Detrend smooth room reflection / CRT vignette using local moving average over 1.5 bar cycles
-    const trendRad = Math.max(2, Math.round(cyclePx * 0.85));
-    const acVals = new Array();
-    let meanLum = 0, mCnt = 0;
+    // Detrend smooth brightness/glare gradient across window
+    let meanLum = 0, cnt = 0;
+    for (let dx = -halfWin; dx <= halfWin; dx++) { meanLum += colAvg[cx + dx]; cnt++; }
+    meanLum = Math.max(30, meanLum / Math.max(1, cnt));
+
+    // Correlate strictly at the test pattern's exact spatial frequency omega = 2*pi / cyclePx(tvl)
+    const omega = (2.0 * Math.PI) / cyclePx;
+    let re = 0, im = 0;
     for (let dx = -halfWin; dx <= halfWin; dx++) {
-      const x = cx + dx;
-      let tSum = 0, tCnt = 0;
-      for (let k = -trendRad; k <= trendRad; k++) {
-        if (x + k >= 0 && x + k < W) { tSum += colAvg[x + k]; tCnt++; }
-      }
-      const trend = tCnt ? tSum / tCnt : colAvg[x];
-      acVals.push(colAvg[x] - trend);
-      meanLum += trend; mCnt++;
+      const v = colAvg[cx + dx] - meanLum;
+      // Hann window suppresses spectral leakage from adjacent phosphor-grille stripes
+      const w = 0.5 * (1.0 + Math.cos((Math.PI * dx) / halfWin));
+      re += v * w * Math.cos(omega * dx);
+      im += v * w * Math.sin(omega * dx);
     }
-    meanLum = Math.max(30, meanLum / Math.max(1, mCnt));
-    acVals.sort((a, b) => a - b);
-    const p10 = acVals[Math.floor(acVals.length * 0.12)];
-    const p90 = acVals[Math.floor(acVals.length * 0.88)];
-    // Measure chromatic moire energy (RGB channel divergence in grayscale bars -> CRT phosphor aliasing!)
+    const toneMod = (4.0 * Math.hypot(re, im)) / (Math.max(1, cnt) * meanLum);
+
+    // Attenuate chromatic moire aliasing
     let chromaSum = 0, cCnt = 0;
     const ym = (yTopCol[cx] + yBotCol[cx]) >> 1;
     for (let dx = -halfWin; dx <= halfWin; dx += 2) {
@@ -391,17 +391,15 @@ function evaluateFrame(data, W, H) {
       cCnt++;
     }
     const moireChroma = cCnt ? chromaSum / cCnt : 0;
-
-    // Michelson line contrast attenuated by chromatic moire aliasing
-    const michelson = Math.max(0, (p90 - p10) / (2.0 * meanLum)) / (1.0 + moireChroma * 2.5);
-    raw.push({ tvl, mod: michelson, moireChroma, cx });
+    const cleanMod = toneMod / (1.0 + moireChroma * 2.0);
+    raw.push({ tvl, mod: cleanMod, cx });
   }
 
   // Normalize against clean resolved bar region (280..420 TVL, well clear of the 200 TVL left border!)
   const refRegion = raw.filter(p => p.tvl >= 280 && p.tvl <= 420);
   const basePool = refRegion.length >= 4 ? refRegion : raw.slice(0, Math.min(10, raw.length));
   const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
-  const baseMod = Math.max(0.04, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
+  const baseMod = Math.max(0.025, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
 
   const profile = raw.map((pt, idx) => {
     let s = 0, c = 0;
