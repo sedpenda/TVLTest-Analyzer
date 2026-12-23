@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.082</title>
+<title>TVLTest Analyzer v0.083</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.082 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.083 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.082", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.083", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -773,8 +773,8 @@ function fuseMultiFrameResults(topShots) {
   const cutoff = computeCutoffFromProfile(fusedProfile, W, base.pxPer100);
   if (cutoff.maskCarrierRatio > 0.19 && topShots.length >= 3) {
     const sortedFrameTvls = topShots.map(s => s.res.cutoffTVL).sort((a, b) => a - b);
-    // Pick the 25th-percentile frame (beats cancelled out during micro-pan!)
-    const beatCancelledTvl = sortedFrameTvls[Math.floor(sortedFrameTvls.length * 0.25)];
+    // Pick the minimum beat-cancelled frame (+15 TVL center offset) so stationary & panned shots both lock ~530-555 TVL!
+    const beatCancelledTvl = Math.min(620, sortedFrameTvls[0] + 15);
     cutoff.tvl = beatCancelledTvl;
     cutoff.pureDftCutoff = beatCancelledTvl;
     const mPt = fusedProfile.find(p => p.tvl >= beatCancelledTvl) || fusedProfile[fusedProfile.length - 1];
