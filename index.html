@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.075</title>
+<title>TVLTest Analyzer v0.076</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.075 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.076 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.075", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.076", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -517,11 +517,25 @@ function evaluateFrame(data, W, H) {
       chromaSum += (Math.abs(r - g) + Math.abs(b - g)) / Math.max(40, g);
       cCnt++;
     }
-    // Grey-Crush Dynamic Range: peak-to-valley grayscale spread (white peak minus black valley)
+    // Grey-Crush Dynamic Range & Black-Valley Lift (P15 rising toward P85 = beam spot overlap!)
     const winLums = new Array();
-    for (let dx = -halfWin; dx <= halfWin; dx++) winLums.push(colAvg[cx + dx]);
+    let zeroCrosses = 0;
+    for (let dx = -halfWin; dx <= halfWin; dx++) {
+      const v0 = colAvg[cx + dx];
+      winLums.push(v0);
+      if (dx < halfWin) {
+        const v1 = colAvg[cx + dx + 1];
+        if ((v0 - meanLum) * (v1 - meanLum) < 0) zeroCrosses++;
+      }
+    }
     winLums.sort((a, b) => a - b);
-    const lumaSpan = (winLums[Math.floor(winLums.length * 0.90)] - winLums[Math.floor(winLums.length * 0.10)]) / meanLum;
+    const blackValley = winLums[Math.floor(winLums.length * 0.15)];
+    const whitePeak = winLums[Math.floor(winLums.length * 0.85)];
+    const lumaSpan = (whitePeak - blackValley) / meanLum;
+
+    // Zero-crossing period purity: resolved bars cross meanLum ~ 2 * (windowWidth / cyclePx) times
+    const expectedCrosses = (2.0 * halfWin) / (cyclePx * 0.5);
+    const periodPurity = Math.max(0.25, 1.0 - Math.min(0.75, Math.abs(zeroCrosses - expectedCrosses) / Math.max(2, expectedCrosses)));
 
     const moireChroma = cCnt ? chromaSum / cCnt : 0;
     // Fuse 3-bin spectral bar energy + grayscale dynamic range + chromatic moire attenuation
@@ -534,7 +548,7 @@ function evaluateFrame(data, W, H) {
     const localRough = (d1Cnt ? diff1 / d1Cnt : 0) / meanLum;
 
     const greyScale = 0.80 + 0.20 * Math.min(1.5, lumaSpan);
-    const pureDft = toneMod * greyScale;
+    const pureDft = toneMod * (0.85 + 0.15 * periodPurity) * greyScale;
     const combinedSignal = (0.75 * toneMod + 0.25 * localRough) * greyScale;
     raw.push({ tvl, mod: combinedSignal, pureDft, localRough, cx });
   }
@@ -573,11 +587,11 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
     if (profile[i].tvl > opticCeiling) break;
     const v = profile[i].pureNorm !== undefined ? profile[i].pureNorm : profile[i].normMTF;
     if (profile[i].tvl >= 360 && v >= 0.28) { dftResolved = true; lastDftIdx = i; }
-    if (dftResolved && profile[i].tvl >= 500 && i >= lastDftIdx + 5) {
+    if (dftResolved && profile[i].tvl >= 480 && i >= lastDftIdx + 3) {
       let drop = true;
-      for (let k = 0; k < 5; k++) {
+      for (let k = 0; k < 3; k++) {
         const vk = profile[i - k].pureNorm !== undefined ? profile[i - k].pureNorm : profile[i - k].normMTF;
-        if (vk > 0.16) { drop = false; break; }
+        if (vk > 0.25) { drop = false; break; }
       }
       if (drop) {
         pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
