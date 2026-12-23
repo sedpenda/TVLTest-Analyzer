@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.053</title>
+<title>TVLTest Analyzer v0.054</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.053 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.054 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.053", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.054", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -170,8 +170,8 @@ function livePreviewLoop() {
   const yMidLeft = res.yBotCol ? (res.yTopCol[xLProbe] + res.yBotCol[xLProbe]) * 0.5 : H * 0.5;
   const yMidRight = res.yBotCol ? (res.yTopCol[xRProbe] + res.yBotCol[xRProbe]) * 0.5 : H * 0.5;
   const rollTiltPx = Math.abs(yMidLeft - yMidRight);
-  const isLevel = rollTiltPx < Math.max(16, (xRProbe - xLProbe) * 0.018);
-  const isStraightOn = keystoneSkew < 0.11 && centerLineSkew < 0.11;
+  const isLevel = rollTiltPx < 8;
+  const isStraightOn = keystoneSkew < 0.06 && centerLineSkew < 0.07;
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 6;
@@ -361,13 +361,21 @@ function evaluateFrame(data, W, H) {
   }
   const sharpness = n ? diffSum / (n * 3) : 0;
 
-  // 4. Column-Averaged Luminance across Sweep Box (eliminates horizontal scanline gaps completely!)
+  // 4. Tilt-Compensated Column Luminance across Sweep Box (follows border tilt slope so bars never smear!)
+  const xSlopeL = Math.max(4, Math.round(xSweepL + pxPer100 * 0.8));
+  const xSlopeR = Math.min(W - 5, Math.round(xSweepR - pxPer100 * 0.8));
+  const yMidL = (yTopCol[xSlopeL] + yBotCol[xSlopeL]) * 0.5;
+  const yMidR = (yTopCol[xSlopeR] + yBotCol[xSlopeR]) * 0.5;
+  const dyDx = (yMidR - yMidL) / Math.max(40, xSlopeR - xSlopeL);
+
   const colAvg = new Float32Array(W);
   for (let x = 0; x < W; x++) {
     const yt = yTopCol[x] + 6, yb = Math.max(yt + 16, yBotCol[x] - 6);
+    const ym = (yt + yb) * 0.5;
     let s = 0, c = 0;
     for (let y = yt; y <= yb; y++) {
-      const i = (y * W + x) * 4;
+      const xs = Math.max(0, Math.min(W - 1, Math.round(x - dyDx * (y - ym))));
+      const i = (y * W + xs) * 4;
       s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
       c++;
     }
