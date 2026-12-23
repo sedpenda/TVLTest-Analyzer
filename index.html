@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.036</title>
+<title>TVLTest Analyzer v0.037</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.036 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.037 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -90,7 +90,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.036", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.037", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -346,7 +346,7 @@ function evaluateFrame(data, W, H) {
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = tvlToX(tvl);
     const cyclePx = pxPer100 * (13.714 / tvl);
-    if (cyclePx < 2.15) continue;
+    if (cyclePx < 2.55) continue;
     const halfWin = Math.max(8, Math.round(Math.max(cyclePx * 2.2, pxPer100 * 0.14)));
     if (cx < xSweepL + halfWin + 6 || cx > xSweepR - halfWin - 6) continue;
 
@@ -368,9 +368,20 @@ function evaluateFrame(data, W, H) {
     acVals.sort((a, b) => a - b);
     const p10 = acVals[Math.floor(acVals.length * 0.12)];
     const p90 = acVals[Math.floor(acVals.length * 0.88)];
-    // Michelson line contrast = peak-to-valley line swing / (2 * mean luminance)
-    const michelson = Math.max(0, (p90 - p10) / (2.0 * meanLum));
-    raw.push({ tvl, mod: michelson, cx });
+    // Measure chromatic moire energy (RGB channel divergence in grayscale bars -> CRT phosphor aliasing!)
+    let chromaSum = 0, cCnt = 0;
+    const ym = (yTopCol[cx] + yBotCol[cx]) >> 1;
+    for (let dx = -halfWin; dx <= halfWin; dx += 2) {
+      const i = (ym * W + (cx + dx)) * 4;
+      const r = data[i], g = data[i+1], b = data[i+2];
+      chromaSum += (Math.abs(r - g) + Math.abs(b - g)) / Math.max(40, g);
+      cCnt++;
+    }
+    const moireChroma = cCnt ? chromaSum / cCnt : 0;
+
+    // Michelson line contrast attenuated by chromatic moire aliasing
+    const michelson = Math.max(0, (p90 - p10) / (2.0 * meanLum)) / (1.0 + moireChroma * 2.5);
+    raw.push({ tvl, mod: michelson, moireChroma, cx });
   }
 
   // Normalize against clean resolved bar region (280..420 TVL, well clear of the 200 TVL left border!)
@@ -391,21 +402,19 @@ function evaluateFrame(data, W, H) {
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
 function computeCutoffFromProfile(profile, W) {
-  let peakIdx = -1;
+  // Find the LAST true resolved bar peak (normMTF >= 0.52) across the entire sweep (ignoring local 400 TVL glare dips!)
+  let lastPeakIdx = -1;
   for (let i = 0; i < profile.length; i++) {
-    if (profile[i].tvl >= 350 && profile[i].tvl <= 820 && profile[i].normMTF >= 0.55) peakIdx = i;
-    if (peakIdx >= 0 && i > peakIdx + 2 &&
-        profile[i].normMTF <= 0.24 && profile[i-1].normMTF <= 0.24 && profile[i-2].normMTF <= 0.24) {
-      const lookAhead = profile.slice(i, Math.min(profile.length, i + 30)).filter(p => p.tvl <= 840);
-      const maxRebound = lookAhead.length ? Math.max(...lookAhead.map(p => p.normMTF)) : 0;
-      if (maxRebound < 0.55) break;
+    if (profile[i].tvl >= 350 && profile[i].tvl <= 860 && profile[i].normMTF >= 0.52) {
+      lastPeakIdx = i;
     }
   }
+
   let tvl = profile.length ? profile[profile.length - 1].tvl : 1000;
   let cx = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.85);
-  if (peakIdx >= 0) {
-    for (let j = peakIdx; j < profile.length - 2; j++) {
-      if (profile[j].normMTF <= 0.24 && profile[j + 1].normMTF <= 0.24 && profile[j + 2].normMTF <= 0.24) {
+  if (lastPeakIdx >= 0) {
+    for (let j = lastPeakIdx; j < profile.length - 2; j++) {
+      if (profile[j].normMTF <= 0.25 && profile[j + 1].normMTF <= 0.25 && profile[j + 2].normMTF <= 0.25) {
         tvl = profile[j].tvl; cx = profile[j].cx; break;
       }
     }
