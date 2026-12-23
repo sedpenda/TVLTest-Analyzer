@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Sweep Scanner v0.010</title>
+<title>TVLTest Sweep Scanner v0.011</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Sweep Scanner</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.010 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.011 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Auto-Lock Scanner</button>
@@ -93,9 +93,9 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.010", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.011", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `tvl_v009_${passCounter}passes.json`; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'tvl_v011_' + passCounter + 'passes.json'; a.click();
 };
 
 document.getElementById('camBtn').onclick = async () => {
@@ -159,18 +159,18 @@ function liveScannerLoop() {
     lockHistory.push({ tvl: res.cutoffTVL, frame: rawFrame, res });
     if (lockHistory.length > 3) lockHistory.shift();
     banner.style.color = '#3fb950';
-    banner.textContent = `LOCKING (${lockHistory.length}/3)... ~${res.cutoffTVL} TVL`;
+    banner.textContent = 'LOCKING (' + lockHistory.length + '/3)... ~' + res.cutoffTVL + ' TVL';
     if (lockHistory.length === 3) {
       const vals = lockHistory.map(h => h.tvl).sort((a, b) => a - b);
       if (vals[2] - vals[0] <= 25) {
         const best = lockHistory[1]; stopCamera();
-        banner.textContent = `AUTO-LOCKED AT ~${best.tvl} TVL!`;
+        banner.textContent = 'AUTO-LOCKED AT ~' + best.tvl + ' TVL!';
         renderFinalResult(best.frame, best.res); return;
       }
     }
   } else {
 lockHistory = []; banner.style.color = '#58a6ff';
-banner.textContent = res.ticks.length < 5 ? `Searching for ruler (${res.ticks.length}/5 ticks)...` :
+banner.textContent = res.ticks.length < 5 ? 'Searching for ruler (' + res.ticks.length + '/5 ticks)...' :
 res.peakBarSignal < 0.045 ? 'Ruler locked - center the sweep bars vertically in view...' : 'Hold steady - sharpening focus...';
 }
 liveTimer = requestAnimationFrame(liveScannerLoop);
@@ -306,7 +306,7 @@ document.getElementById('focusLbl').textContent = sharpness >= 18 ? 'SHARP' : sh
 const rBar = document.getElementById('rulerBar');
 rBar.style.width = Math.min(100, Math.round((tickCount / 6) * 100)) + '%';
 rBar.style.background = tickCount >= 5 ? '#3fb950' : '#d29922';
-document.getElementById('rulerLbl').textContent = `${tickCount}/5`;
+document.getElementById('rulerLbl').textContent = tickCount + '/5';
 const bBar = document.getElementById('barBar');
 bBar.style.width = Math.min(100, Math.round((peakBarSignal / 0.08) * 100)) + '%';
 bBar.style.background = peakBarSignal >= 0.045 ? '#3fb950' : '#d29922';
@@ -328,20 +328,20 @@ mctx.beginPath(); mctx.moveTo(res.cutoffX, Math.max(0, ymCut - bndCut * 1.8)); m
 passCounter++;
 const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
 const curve25 = {};
-for (const p of res.profile) if (p.tvl % 25 === 0) curve25[`${p.tvl}_TVL`] = Number(p.normMTF.toFixed(3));
-sessionPasses[`Pass_${passCounter}`] = {
+for (const p of res.profile) if (p.tvl % 25 === 0) curve25[p.tvl + '_TVL'] = Number(p.normMTF.toFixed(3));
+sessionPasses['Pass_' + passCounter] = {
 known_tvl: known, predicted_tvl: res.cutoffTVL, error_tvl: known ? (res.cutoffTVL - known) : null,
 sharpness: Number(res.sharpness.toFixed(2)), peakBarSignal: Number(res.peakBarSignal.toFixed(4)),
 pxPer100: Number(res.pxPer100.toFixed(1)), ticks_found: res.ticks, curve_every_25_tvl: curve25
 };
-document.getElementById('dlDataBtn').textContent = `Download All Passes (${passCounter})`;
+document.getElementById('dlDataBtn').textContent = 'Download All Passes (' + passCounter + ')';
 updateMeters(res.sharpness, res.ticks.length, res.peakBarSignal);
-document.getElementById('tvlOut').textContent = `~${res.cutoffTVL} TVL`;
-document.getElementById('tvlSub').textContent = `Locked (${res.ticks.length} ticks - ${Math.round(res.pxPer100)} px / 100 TVL)`;
+document.getElementById('tvlOut').textContent = '~' + res.cutoffTVL + ' TVL';
+document.getElementById('tvlSub').textContent = 'Locked (' + res.ticks.length + ' ticks - ' + Math.round(res.pxPer100) + ' px / 100 TVL)';
 document.getElementById('qcFocus').className = res.sharpness >= 18 ? 'qc ok' : 'qc warn';
-document.getElementById('qcFocus').innerHTML = `<b>Focus Check:</b> ${res.sharpness >= 18 ? 'SHARP' : 'SOFT'} (${res.sharpness.toFixed(1)})`;
+document.getElementById('qcFocus').innerHTML = '<b>Focus Check:</b> ' + (res.sharpness >= 18 ? 'SHARP' : 'SOFT') + ' (' + res.sharpness.toFixed(1) + ')';
 document.getElementById('qcSignal').className = 'qc ok';
-document.getElementById('qcSignal').innerHTML = `<b>MTF Lock:</b> Cutoff locked at <b>~${res.cutoffTVL} TVL</b> (38% threshold).`;
+document.getElementById('qcSignal').innerHTML = '<b>MTF Lock:</b> Cutoff locked at <b>~' + res.cutoffTVL + ' TVL</b> (38% threshold).';
 drawGraph(res.profile, res.cutoffTVL);
 }
 function drawGraph(profile, cutoffTVL) {
