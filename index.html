@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.056</title>
+<title>TVLTest Analyzer v0.057</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.056 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.057 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.056", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.057", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -210,7 +210,7 @@ function livePreviewLoop() {
         : !isCentered
           ? (!isVertCentered ? 'Raise or lower camera so the chart is centered vertically at eye level' : 'Center the Horizontal Sweep chart horizontally in the frame')
           : res.sharpness < 14.0
-            ? 'Hold steady or tap screen to lock sharp focus...'
+            ? 'Hold camera steady to lock sharp focus...'
             : 'Hold steady...';
   }
   liveTimer = requestAnimationFrame(livePreviewLoop);
@@ -426,17 +426,24 @@ function evaluateFrame(data, W, H) {
     for (let dx = -halfWin; dx <= halfWin; dx++) { meanLum += colAvg[cx + dx]; cnt++; }
     meanLum = Math.max(30, meanLum / Math.max(1, cnt));
 
-    // Correlate strictly at the test pattern's exact spatial frequency omega = 2*pi / cyclePx(tvl)
-    const omega = (2.0 * Math.PI) / cyclePx;
-    let re = 0, im = 0;
-    for (let dx = -halfWin; dx <= halfWin; dx++) {
-      const v = colAvg[cx + dx] - meanLum;
-      // Hann window suppresses spectral leakage from adjacent phosphor-grille stripes
-      const w = 0.5 * (1.0 + Math.cos((Math.PI * dx) / halfWin));
-      re += v * w * Math.cos(omega * dx);
-      im += v * w * Math.sin(omega * dx);
+    // Correlate across +/-6% spectral band around omega = 2*pi / cyclePx(tvl)
+    // Absorbs curved-glass bar compression up to 800+ TVL while still rejecting fixed-pitch phosphor masks!
+    const omega0 = (2.0 * Math.PI) / cyclePx;
+    let bestMag = 0;
+    const scales = [0.94, 1.0, 1.06];
+    for (let sIdx = 0; sIdx < 3; sIdx++) {
+      const omega = omega0 * scales[sIdx];
+      let re = 0, im = 0;
+      for (let dx = -halfWin; dx <= halfWin; dx++) {
+        const v = colAvg[cx + dx] - meanLum;
+        const w = 0.5 * (1.0 + Math.cos((Math.PI * dx) / halfWin));
+        re += v * w * Math.cos(omega * dx);
+        im += v * w * Math.sin(omega * dx);
+      }
+      const mag = Math.hypot(re, im);
+      if (mag > bestMag) bestMag = mag;
     }
-    const toneMod = (4.0 * Math.hypot(re, im)) / (Math.max(1, cnt) * meanLum);
+    const toneMod = (4.0 * bestMag) / (Math.max(1, cnt) * meanLum);
 
     // Attenuate chromatic moire aliasing
     let chromaSum = 0, cCnt = 0;
