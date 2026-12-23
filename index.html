@@ -76,6 +76,10 @@
       <div class="qc" id="qcSignal"><b>Glare-Immune MTF:</b> Waiting...</div>
       <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Detrended Bar Modulation vs. TVL</div>
       <canvas id="graphCanvas" width="380" height="170" style="width:100%;border-radius:6px;background:#0d1117;"></canvas>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input type="number" id="trueTvlInput" placeholder="Known TVL (e.g. 525)" style="width:155px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:7px 9px;border-radius:6px;font-size:0.83rem;">
+        <button id="dlDataBtn" style="flex:1;padding:7px 10px;font-size:0.83rem;">Download Scan Data (.json)</button>
+      </div>
     </div>
   </div>
 </div>
@@ -368,7 +372,28 @@ function drawLiveOverlay(res) {
   }
 }
 
+let lastScanPayload = null;
+document.getElementById('dlDataBtn').onclick = () => {
+  if (!lastScanPayload) { alert('Capture or upload a scan first!'); return; }
+  lastScanPayload.known_true_tvl = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
+  const blob = new Blob([JSON.stringify(lastScanPayload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tvl_scan_${lastScanPayload.known_true_tvl || 'unknown'}_${Date.now()}.json`;
+  a.click();
+};
+
 function renderFinalResult(rawFrame, res) {
+  lastScanPayload = {
+    version: "v0.004",
+    width: mainCanvas.width,
+    height: mainCanvas.height,
+    sharpness: Number(res.sharpness.toFixed(2)),
+    pxPer100: Number(res.pxPer100.toFixed(2)),
+    ticks: res.ticks,
+    predicted_tvl: res.cutoffTVL,
+    profile: res.profile.map(p => ({ tvl: p.tvl, cx: p.cx, normMTF: Number(p.normMTF.toFixed(4)) }))
+  };
   const W = mainCanvas.width, H = mainCanvas.height;
   mctx.putImageData(rawFrame, 0, 0);
   drawLiveOverlay(res);
