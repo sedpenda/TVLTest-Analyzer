@@ -39,7 +39,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Sweep Scanner</h1>
-    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v0.012 - Pre-Alpha</span>
+    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v0.013 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Auto-Lock Scanner</button>
@@ -164,7 +164,7 @@ function liveScannerLoop() {
   drawLiveOverlay(res);
 
   const banner = document.getElementById('scanBanner');
-  if (res.sharpness >= 10 && res.ticks.length >= 4 && res.rulerConfidence >= 0.85) {
+  if (res.sharpness >= 17 && res.ticks.length >= 4 && res.rulerConfidence >= 0.86 && res.hasStrongBars) {
     lockHistory.push({ tvl: res.cutoffTVL, frame: rawFrame, res });
     if (lockHistory.length > 3) lockHistory.shift();
     banner.style.color = '#3fb950';
@@ -351,30 +351,30 @@ function evaluateFrame(data, W, H) {
   // Reject frequencies past camera Nyquist alias limit (cyclePx < 2.95 px)
   const validProfile = smoothed.filter(pt => (pxPer100 * (13.714 / pt.tvl)) >= 2.95);
 
-  // Find the last true resolved bar peak (normMTF >= 0.30) followed by sustained collapse (< 0.16)
+  // Check that interior bars (350..500 TVL) have strong resolved contrast (rejects misaligned/glare frames)
+  const midBars = validProfile.filter(p => p.tvl >= 350 && p.tvl <= 500);
+  const maxMidMTF = midBars.length ? Math.max(...midBars.map(p => p.normMTF)) : 0;
+  const hasStrongBars = maxMidMTF >= 0.45;
+
+  // Find the LAST resolved bar peak (normMTF >= 0.32 at tvl >= 380) and pinpoint the 22% MTF drop right after it
+  let lastPeakIdx = -1;
+  for (let i = 0; i < validProfile.length; i++) {
+    if (validProfile[i].tvl >= 380 && validProfile[i].normMTF >= 0.32) lastPeakIdx = i;
+  }
+
   let cutoffTVL = validProfile.length ? validProfile[validProfile.length - 1].tvl : 1000;
   let cutoffX = validProfile.length ? validProfile[validProfile.length - 1].cx : maxValidX;
-
-  for (let i = 0; i < validProfile.length - 3; i++) {
-    if (validProfile[i].tvl >= 350 && validProfile[i].normMTF >= 0.30) {
-      // Check if it drops below 0.16 shortly after without recovering above 0.28
-      let collapsed = false;
-      for (let j = i + 1; j < Math.min(validProfile.length - 2, i + 8); j++) {
-        if (validProfile[j].normMTF < 0.16 && validProfile[j+1].normMTF < 0.16) {
-          const maxAfter = Math.max(...validProfile.slice(j, Math.min(validProfile.length, j + 16)).map(p => p.normMTF));
-          if (maxAfter < 0.28) {
-            cutoffTVL = validProfile[i].tvl;
-            cutoffX = validProfile[i].cx;
-            collapsed = true;
-            break;
-          }
-        }
+  if (lastPeakIdx >= 0) {
+    for (let j = lastPeakIdx; j < validProfile.length - 1; j++) {
+      if (validProfile[j].normMTF <= 0.22 && validProfile[j + 1].normMTF <= 0.22) {
+        cutoffTVL = validProfile[j].tvl;
+        cutoffX = validProfile[j].cx;
+        break;
       }
-      if (collapsed) break;
     }
   }
 
-  return { yTopCol, yBotCol, ticks, pxPer100, rulerConfidence, sharpness, cutoffTVL, cutoffX, profile: validProfile };
+  return { yTopCol, yBotCol, ticks, pxPer100, rulerConfidence, hasStrongBars, sharpness, cutoffTVL, cutoffX, profile: validProfile };
 }
 
 function updateMeters(sharpness, tickCount) {
@@ -404,7 +404,7 @@ document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
 document.getElementById('dlDataBtn').onclick = () => {
   if (!sessionPasses.length) { alert('Capture or upload at least 1 scan first!'); return; }
   const payload = {
-    version: "v0.012",
+    version: "v0.013",
     total_passes: sessionPasses.length,
     passes: sessionPasses
   };
