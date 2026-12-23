@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.061</title>
+<title>TVLTest Analyzer v0.062</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.061 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.062 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.061", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.062", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -452,8 +452,16 @@ function evaluateFrame(data, W, H) {
       chromaSum += (Math.abs(r - g) + Math.abs(b - g)) / Math.max(40, g);
       cCnt++;
     }
+    // Measure Grey-Crush Dynamic Range (white-peak to black-valley luma spread):
+    // Beyond a CRT's TVL limit, black valleys rise and white peaks drop into uniform mid-grey!
+    const winLums = new Array();
+    for (let dx = -halfWin; dx <= halfWin; dx++) winLums.push(colAvg[cx + dx]);
+    winLums.sort((a, b) => a - b);
+    const lumaSpan = (winLums[Math.floor(winLums.length * 0.90)] - winLums[Math.floor(winLums.length * 0.10)]) / meanLum;
+
     const moireChroma = cCnt ? chromaSum / cCnt : 0;
-    const cleanMod = toneMod / (1.0 + moireChroma * 2.0);
+    // Combine spectral bar modulation with grey-crush luminance dynamic range
+    const cleanMod = (toneMod * Math.sqrt(Math.max(0.01, lumaSpan))) / (1.0 + moireChroma * 2.0);
     raw.push({ tvl, mod: cleanMod, cx });
   }
 
@@ -500,7 +508,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         // Also check if bars hit the true blackout noise floor (<= 0.065 for 4 consecutive steps = 20 TVL)
         let hitBlackout = true;
         for (let b = 0; b < 4; b++) {
-          if (profile[i - b].normMTF > 0.065) { hitBlackout = false; break; }
+          if (profile[i - b].normMTF > 0.035) { hitBlackout = false; break; }
         }
         if (hitBlackout || maxAhead < 0.22) {
           const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
