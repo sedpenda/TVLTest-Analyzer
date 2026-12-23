@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Sweep Scanner</title>
+<title>TVLTest Color-Ruler Analyzer v0.017</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -13,7 +13,7 @@
   h1 { font-size:1.2rem; margin:0; }
   .actions { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
   button { background:#21262d; color:var(--text); border:1px solid var(--border); padding:10px 14px; border-radius:8px; font-size:0.9rem; font-weight:600; cursor:pointer; }
-  button.primary { background:#238636; border-color:#2ea043; flex:1; }
+  button.primary { background:#238636; border-color:#2ea043; flex:1.4; }
   button.blue { background:#1f6feb; border-color:#388bfd; flex:1; }
   .grid { display:grid; grid-template-columns:1.3fr 1fr; gap:12px; }
   @media(max-width:780px){ .grid { grid-template-columns:1fr; } }
@@ -24,7 +24,7 @@
   .scan-banner { margin-top:8px; padding:8px 10px; border-radius:6px; background:#0d1117; border:1px solid var(--border); font-size:0.83rem; font-weight:600; text-align:center; color:var(--blue); }
   .meter-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
   .meter { background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:8px; font-size:0.8rem; }
-  .bar-bg { height:6px; background:#21262d; border-radius:3px; margin-top:5px; overflow:hidden; }
+  .bar-bg { height:7px; background:#21262d; border-radius:4px; margin-top:5px; overflow:hidden; }
   .bar-fill { height:100%; width:0%; transition:width 0.12s, background 0.12s; }
   .readout { text-align:center; padding:14px; border-radius:8px; background:#0d1117; border:1px solid var(--border); margin-bottom:10px; }
   .tvl-val { font-size:2.6rem; font-weight:800; color:var(--green); line-height:1.1; }
@@ -32,264 +32,225 @@
   .qc { padding:8px 10px; border-radius:6px; font-size:0.82rem; background:#0d1117; border:1px solid var(--border); margin-bottom:8px; }
   .ok { border-left:4px solid var(--green); }
   .warn { border-left:4px solid var(--amber); }
-  .hint { font-size:0.8rem; color:var(--muted); line-height:1.4; margin:8px 0 0; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>TVLTest Sweep Scanner</h1>
-    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v0.016 - Pre-Alpha</span>
+    <h1>TVLTest Color-Ruler Analyzer</h1>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.017 - Pre-Alpha</span>
   </header>
   <div class="actions">
-    <button class="blue" id="camBtn">Start Auto-Lock Scanner</button>
-    <button id="uploadBtn">Upload Sweep Photo</button>
-    <button class="primary" id="snapBtn" style="display:none;">Force Capture Now</button>
+    <button class="blue" id="camBtn">Open Live Camera</button>
+    <button id="uploadBtn">Upload Photo</button>
+    <button class="primary" id="snapBtn" style="display:none;">Capture 5-Shot Burst &amp; Measure</button>
     <input type="file" id="fileInput" accept="image/*" style="display:none">
   </div>
   <div class="grid">
     <div class="card">
       <div class="view-box">
         <video id="vid" playsinline muted></video>
-        <canvas id="mainCanvas" width="720" height="960"></canvas>
+        <canvas id="mainCanvas" width="1280" height="720"></canvas>
       </div>
-      <div class="scan-banner" id="scanBanner">Tap "Start Auto-Lock Scanner" and aim at the Horizontal Sweep</div>
+      <div class="scan-banner" id="scanBanner">Open camera or upload a photo of the Color-Ruler Horizontal Sweep</div>
       <div class="meter-row">
         <div class="meter">
-          <div style="display:flex;justify-content:space-between;"><span>Focus Sharpness</span><b id="focusLbl">—</b></div>
+          <div style="display:flex;justify-content:space-between;"><span>1. Focus Sharpness</span><b id="focusLbl">-</b></div>
           <div class="bar-bg"><div class="bar-fill" id="focusBar"></div></div>
         </div>
         <div class="meter">
-          <div style="display:flex;justify-content:space-between;"><span>Ruler Lock</span><b id="rulerLbl">—</b></div>
+          <div style="display:flex;justify-content:space-between;"><span>2. Color Ruler Lock</span><b id="rulerLbl">-</b></div>
           <div class="bar-bg"><div class="bar-fill" id="rulerBar"></div></div>
         </div>
       </div>
-      <p class="hint">Works like a QR scanner: aim steadily at the <b>Horizontal Sweep</b> until Focus &amp; Ruler Lock turn green—it will auto-capture when 3 consecutive frames agree.</p>
     </div>
     <div class="card">
       <div class="readout">
-        <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured CRT TVL</div>
-        <div class="tvl-val" id="tvlOut">— TVL</div>
-        <div class="tvl-note" id="tvlSub">Waiting for scan or upload</div>
+        <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured CRT TVL (Burst Median)</div>
+        <div class="tvl-val" id="tvlOut">- TVL</div>
+        <div class="tvl-note" id="tvlSub">Line up Focus + Color Ruler bars, then capture</div>
       </div>
       <div class="qc" id="qcFocus"><b>Focus Check:</b> Waiting...</div>
-      <div class="qc" id="qcSignal"><b>Glare-Immune MTF:</b> Waiting...</div>
+      <div class="qc" id="qcSignal"><b>Color Ruler &amp; MTF:</b> Waiting...</div>
       <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Detrended Bar Modulation vs. TVL</div>
       <canvas id="graphCanvas" width="380" height="170" style="width:100%;border-radius:6px;background:#0d1117;"></canvas>
       <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <input type="number" id="trueTvlInput" placeholder="Known TVL (e.g. 525)" style="width:155px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:7px 9px;border-radius:6px;font-size:0.83rem;">
-        <button id="dlDataBtn" style="flex:1;padding:7px 10px;font-size:0.83rem;">Download Scan Data (.json)</button>
+        <button id="dlDataBtn" style="flex:1;padding:7px 10px;font-size:0.83rem;">Download All Passes (0)</button>
       </div>
     </div>
   </div>
 </div>
 <script>
-let stream = null, liveTimer = null, lockHistory = [];
-
-const vid = document.getElementById('vid');
-const mainCanvas = document.getElementById('mainCanvas');
+let stream = null, liveTimer = null, sessionPasses = {}, passCounter = 0;
+const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
-const gCanvas = document.getElementById('graphCanvas');
-const gctx = gCanvas.getContext('2d');
+const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
+
+document.getElementById('dlDataBtn').onclick = () => {
+  if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
+  const payload = { version: "v0.017", total_passes: passCounter, ...sessionPasses };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'tvl_color_v017_' + passCounter + 'passes.json';
+  a.click();
+};
 
 document.getElementById('camBtn').onclick = async () => {
   if (stream) { stopCamera(); return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
     });
-    vid.srcObject = stream;
-    await vid.play();
-    mainCanvas.width = vid.videoWidth || 1080;
-    mainCanvas.height = vid.videoHeight || 1920;
-    lockHistory = [];
-    document.getElementById('camBtn').textContent = 'Stop Scanner';
+    vid.srcObject = stream; await vid.play();
+    mainCanvas.width = vid.videoWidth || 1920; mainCanvas.height = vid.videoHeight || 1080;
+    document.getElementById('camBtn').textContent = 'Stop Camera';
     document.getElementById('snapBtn').style.display = 'inline-block';
-    liveScannerLoop();
-  } catch (err) { alert('Camera requires HTTPS or permission: ' + err.message); }
+    livePreviewLoop();
+  } catch (err) { alert('Camera error: ' + err.message); }
 };
 
 function stopCamera() {
   if (liveTimer) cancelAnimationFrame(liveTimer);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  document.getElementById('camBtn').textContent = 'Start Auto-Lock Scanner';
+  document.getElementById('camBtn').textContent = 'Open Live Camera';
   document.getElementById('snapBtn').style.display = 'none';
 }
 
-document.getElementById('snapBtn').onclick = () => {
+function livePreviewLoop() {
   if (!stream) return;
+  if (vid.videoWidth && (mainCanvas.width !== vid.videoWidth || mainCanvas.height !== vid.videoHeight)) {
+    mainCanvas.width = vid.videoWidth; mainCanvas.height = vid.videoHeight;
+  }
   const W = mainCanvas.width, H = mainCanvas.height;
   mctx.drawImage(vid, 0, 0, W, H);
   const rawFrame = mctx.getImageData(0, 0, W, H);
-  stopCamera();
   const res = evaluateFrame(rawFrame.data, W, H);
-  renderFinalResult(rawFrame, res);
+  updateMeters(res.sharpness, res.colorLines.length);
+  drawColorOverlay(res);
+
+  const banner = document.getElementById('scanBanner');
+  if (res.sharpness >= 15 && res.colorLines.length >= 3) {
+    banner.style.color = '#3fb950';
+    banner.textContent = 'READY (' + res.colorLines.length + ' color lines locked) - Tap "Capture 5-Shot Burst"';
+  } else {
+    banner.style.color = '#58a6ff';
+    banner.textContent = 'Line up Focus + Color Ruler (' + res.colorLines.length + ' lines found), then tap Capture';
+  }
+  liveTimer = requestAnimationFrame(livePreviewLoop);
+}
+
+// Capture 5 rapid shots, keep the 3 sharpest, analyze all 3, and take their median TVL!
+document.getElementById('snapBtn').onclick = async () => {
+  if (!stream) return;
+  const W = mainCanvas.width, H = mainCanvas.height;
+  const banner = document.getElementById('scanBanner');
+  banner.style.color = '#d29922';
+  banner.textContent = 'Capturing 5-shot burst... hold steady...';
+
+  const shots = [];
+  for (let i = 0; i < 5; i++) {
+    mctx.drawImage(vid, 0, 0, W, H);
+    const frame = mctx.getImageData(0, 0, W, H);
+    const res = evaluateFrame(frame.data, W, H);
+    shots.push({ frame, res });
+    await new Promise(r => setTimeout(r, 35));
+  }
+  stopCamera();
+
+  // Sort by sharpness descending and keep top 3 sharpest shots
+  shots.sort((a, b) => b.res.sharpness - a.res.sharpness);
+  const top3 = shots.slice(0, 3);
+  const byTVL = [...top3].sort((a, b) => a.res.cutoffTVL - b.res.cutoffTVL);
+  const medianShot = byTVL[1];
+  const burstTVLs = top3.map(s => s.res.cutoffTVL);
+
+  banner.style.color = '#3fb950';
+  banner.textContent = '5-Shot Burst Complete (Top 3: ' + burstTVLs.join(', ') + ' TVL)';
+  renderFinalResult(medianShot.frame, medianShot.res, burstTVLs);
 };
 
 document.getElementById('uploadBtn').onclick = () => document.getElementById('fileInput').click();
 document.getElementById('fileInput').onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  stopCamera();
+  const f = e.target.files[0]; if (!f) return; stopCamera();
   const r = new FileReader();
   r.onload = ev => {
     const img = new Image();
     img.onload = () => {
       const sc = Math.min(1, 1400 / Math.max(img.width, img.height));
-      mainCanvas.width = Math.round(img.width * sc);
-      mainCanvas.height = Math.round(img.height * sc);
+      mainCanvas.width = Math.round(img.width * sc); mainCanvas.height = Math.round(img.height * sc);
       mctx.drawImage(img, 0, 0, mainCanvas.width, mainCanvas.height);
       const rawFrame = mctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
       const res = evaluateFrame(rawFrame.data, mainCanvas.width, mainCanvas.height);
-      renderFinalResult(rawFrame, res);
-    };
-    img.src = ev.target.result;
-  };
-  r.readAsDataURL(f);
+      renderFinalResult(rawFrame, res, [res.cutoffTVL]);
+    }; img.src = ev.target.result;
+  }; r.readAsDataURL(f);
 };
 
-// Live QR-style scanner: analyzes frames in real time and auto-locks once 3 consecutive frames agree!
-function liveScannerLoop() {
-  if (!stream) return;
-  if (vid.videoWidth && (mainCanvas.width !== vid.videoWidth || mainCanvas.height !== vid.videoHeight)) {
-    mainCanvas.width = vid.videoWidth;
-    mainCanvas.height = vid.videoHeight;
+function rgbToHue(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d < 28 || mx < 60) return -1;
+  let h = 0;
+  if (mx === r) h = ((g - b) / d) % 6;
+  else if (mx === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h = Math.round(h * 60);
+  if (h < 0) h += 360;
+  return h;
+}
+
+function evaluateFrame(data, W, H) {
+  // 1. Scan columns vertically (y = 20%..80%) for thin vertical color fiducial lines (200..1000 TVL)
+  const y0 = Math.floor(H * 0.22), y1 = Math.floor(H * 0.78);
+  const colSat = new Float32Array(W), colHue = new Float32Array(W);
+
+  for (let x = 2; x < W - 2; x++) {
+    let rSum = 0, gSum = 0, bSum = 0, satSum = 0, cnt = 0;
+    for (let y = y0; y <= y1; y += 2) {
+      const i = (y * W + x) * 4;
+      const r = data[i], g = data[i+1], b = data[i+2];
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      rSum += r; gSum += g; bSum += b; satSum += sat; cnt++;
+    }
+    const avgSat = cnt ? satSum / cnt : 0;
+    colSat[x] = avgSat;
+    colHue[x] = avgSat > 24 ? rgbToHue(rSum / cnt, gSum / cnt, bSum / cnt) : -1;
   }
-  const W = mainCanvas.width, H = mainCanvas.height;
-  mctx.drawImage(vid, 0, 0, W, H);
-  const rawFrame = mctx.getImageData(0, 0, W, H);
-  const res = evaluateFrame(rawFrame.data, W, H);
 
-  updateMeters(res.sharpness, res.ticks.length);
-  drawLiveOverlay(res);
-
-  const banner = document.getElementById('scanBanner');
-  if (res.sharpness >= 17 && res.ticks.length >= 4 && res.rulerConfidence >= 0.86 && res.hasStrongBars) {
-    lockHistory.push({ tvl: res.cutoffTVL, frame: rawFrame, res });
-    if (lockHistory.length > 3) lockHistory.shift();
-    banner.style.color = '#3fb950';
-    banner.textContent = `LOCKING (${lockHistory.length}/3)... ~${res.cutoffTVL} TVL`;
-
-    if (lockHistory.length === 3) {
-      const vals = lockHistory.map(h => h.tvl).sort((a, b) => a - b);
-      if (vals[2] - vals[0] <= 25) {
-        const best = lockHistory[1]; // Median TVL frame
-        stopCamera();
-        banner.textContent = `AUTO-LOCKED AT ~${best.tvl} TVL!`;
-        renderFinalResult(best.frame, best.res);
-        return;
+  // Detect sharp local saturation peaks (each thin vertical color line is 2..6 pixels wide)
+  const colorLines = [];
+  const minSep = Math.max(25, Math.round(W * 0.055));
+  for (let x = 8; x < W - 8; x++) {
+    const bgSat = (colSat[x - 6] + colSat[x + 6]) * 0.5;
+    if (colSat[x] - bgSat > 22 && colSat[x] >= colSat[x - 1] && colSat[x] >= colSat[x + 1] && colHue[x] >= 0) {
+      if (!colorLines.length || x - colorLines[colorLines.length - 1].x > minSep) {
+        // Map hue (0 deg Red = 200 TVL .. 120 deg Green = 600 TVL .. 230 deg Blue = 1000 TVL)
+        let h = colHue[x];
+        if (h > 310) h = 0; // wrap near-red 340..360 deg to 0 deg
+        const estTVL = Math.round((200 + (Math.min(235, h) / 230) * 800) / 100) * 100;
+        colorLines.push({ x, hue: colHue[x], tvl: Math.max(200, Math.min(1000, estTVL)) });
       }
     }
-  } else {
-    lockHistory = [];
-    banner.style.color = '#58a6ff';
-    banner.textContent = res.ticks.length < 3
-      ? 'Searching for Horizontal Sweep ruler ticks...'
-      : 'Ruler found — hold steady / tap screen to sharpen focus...';
   }
-  liveTimer = requestAnimationFrame(liveScannerLoop);
-}
-function evaluateFrame(data, W, H) {
-  // 1. Track curved top & bottom white borders
-  let yTopCol = new Int32Array(W), yBotCol = new Int32Array(W);
-  for (let x = 0; x < W; x++) {
-    let bestT = Math.floor(H * 0.28), maxTJ = -999;
-    for (let y = Math.floor(H * 0.12); y < Math.floor(H * 0.45); y++) {
-      const i = (y * W + x) * 4, iu = ((y - 4) * W + x) * 4;
-      const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-      const lu = 0.299 * data[iu] + 0.587 * data[iu+1] + 0.114 * data[iu+2];
-      if (l - lu > maxTJ) { maxTJ = l - lu; bestT = y; }
+
+  // Fit exact ruler scale (x200 & pxPer100) using detected color lines + median spacing
+  let pxPer100 = W / 9.2;
+  let x200 = W * 0.08;
+  if (colorLines.length >= 2) {
+    const diffs = [];
+    for (let k = 1; k < colorLines.length; k++) {
+      const stepTVL = Math.max(100, colorLines[k].tvl - colorLines[k - 1].tvl);
+      diffs.push((colorLines[k].x - colorLines[k - 1].x) / (stepTVL / 100));
     }
-    yTopCol[x] = bestT;
-
-    let bestB = Math.floor(H * 0.72), maxBJ = -999;
-    for (let y = Math.floor(H * 0.55); y < Math.floor(H * 0.88); y++) {
-      const i = (y * W + x) * 4, id = ((y + 4) * W + x) * 4;
-      const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-      const ld = 0.299 * data[id] + 0.587 * data[id+1] + 0.114 * data[id+2];
-      if (l - ld > maxBJ) { maxBJ = l - ld; bestB = y; }
-    }
-    yBotCol[x] = bestB;
-  }
-
-  // 2. Active CRT glass span & evenly-spaced 100-TVL ruler ticks
-  let colBright = new Float32Array(W), maxB = 1;
-  for (let x = 0; x < W; x++) {
-    const ym = (yTopCol[x] + yBotCol[x]) >> 1;
-    const bnd = Math.max(10, (yBotCol[x] - yTopCol[x]) >> 2);
-    let s = 0, c = 0;
-    for (let y = ym - bnd; y <= ym + bnd; y += 2) {
-      const i = (y * W + x) * 4;
-      s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-      c++;
-    }
-    colBright[x] = c ? s / c : 0;
-    if (colBright[x] > maxB) maxB = colBright[x];
-  }
-
-  let xScreenLeft = Math.floor(W * 0.04), x1000 = Math.floor(W * 0.94);
-  for (let x = Math.floor(W * 0.02); x < Math.floor(W * 0.35); x++) {
-    if (colBright[x] > maxB * 0.35 && colBright[x + 8] > maxB * 0.35) { xScreenLeft = x; break; }
-  }
-  for (let x = Math.floor(W * 0.98); x > Math.floor(W * 0.68); x--) {
-    if (colBright[x] > maxB * 0.35 && colBright[x - 8] > maxB * 0.35) { x1000 = x; break; }
-  }
-
-  let tickSig = new Float32Array(W);
-  for (let x = xScreenLeft + 8; x < x1000 - 8; x++) {
-    const yt = yTopCol[x];
-    let s = 0, c = 0;
-    for (let dy = 6; dy <= 20; dy++) {
-      const y = Math.max(0, yt - dy);
-      const i = (y * W + x) * 4;
-      s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-      c++;
-    }
-    tickSig[x] = c ? s / c : 0;
-  }
-
-  let rawTicks = [];
-  const minGap = Math.round((x1000 - xScreenLeft) * 0.095);
-  for (let x = xScreenLeft + 12; x < x1000 - 15; x++) {
-    const bg = (tickSig[x - 7] + tickSig[x + 7]) * 0.5;
-    if (tickSig[x] - bg > 18 && tickSig[x] >= tickSig[x - 1] && tickSig[x] >= tickSig[x + 1]) {
-      if (!rawTicks.length || x - rawTicks[rawTicks.length - 1] > minGap) rawTicks.push(x);
-    }
-  }
-
-  let pxPer100 = (x1000 - xScreenLeft) / 7.25;
-  let ticks = rawTicks;
-  if (rawTicks.length >= 2) {
-    let diffs = [];
-    for (let k = 1; k < rawTicks.length; k++) diffs.push(rawTicks[k] - rawTicks[k - 1]);
     diffs.sort((a, b) => a - b);
     pxPer100 = diffs[Math.floor(diffs.length / 2)];
-    // Reject any outlier ticks that don't match periodic spacing
-    ticks = rawTicks.filter((t, idx) => {
-      const dPrev = idx > 0 ? Math.abs((t - rawTicks[idx - 1]) - pxPer100) / pxPer100 : 1;
-      const dNext = idx < rawTicks.length - 1 ? Math.abs((rawTicks[idx + 1] - t) - pxPer100) / pxPer100 : 1;
-      return Math.min(dPrev, dNext) < 0.15;
-    });
-  }
-  // Find the sweep's active horizontal midpoint and snap the nearest detected tick to 600 TVL (dead center of 200..1000)
-  let xSweepStart = xScreenLeft;
-  for (let x = Math.floor(W * 0.02); x < Math.floor(W * 0.45); x++) {
-    if (colBright[x] > maxB * 0.28 && colBright[x + 8] > maxB * 0.28) { xSweepStart = x; break; }
-  }
-  const sweepCenterX = (xSweepStart + x1000) * 0.5;
-  let x200 = x1000 - 8.0 * pxPer100;
-  if (ticks.length >= 4) {
-    let bestTick = ticks[0], bestDist = 1e9;
-    for (const t of ticks) {
-      const d = Math.abs(t - sweepCenterX);
-      if (d < bestDist) { bestDist = d; bestTick = t; }
-    }
-    // bestTick is 600 TVL (4 divisions from 200 TVL and 4 divisions from 1000 TVL)
-    x200 = bestTick - 4.0 * pxPer100;
-    x1000 = bestTick + 4.0 * pxPer100;
+    // Use median implied x200 across all locked color lines
+    const x200Ests = colorLines.map(cl => cl.x - ((cl.tvl - 200) / 100) * pxPer100).sort((a, b) => a - b);
+    x200 = x200Ests[Math.floor(x200Ests.length / 2)];
   }
 
-  // 3. Center sharpness
+  // 2. Center sharpness
   let diffSum = 0, n = 0;
   const cxS = Math.round(W * 0.35), cyS = Math.round(H * 0.5), rX = Math.round(W * 0.15), rY = Math.round(H * 0.15);
   for (let y = Math.max(1, cyS - rY); y < Math.min(H - 1, cyS + rY); y += 2) {
@@ -301,205 +262,149 @@ function evaluateFrame(data, W, H) {
   }
   const sharpness = n ? diffSum / (n * 3) : 0;
 
-  // 4. Column-averaged luminance
-  let colAvg = new Float32Array(W);
+  // 3. Column-averaged luminance (masking out +/-5px around each thin color line so color stripes never bias MTF!)
+  const colAvg = new Float32Array(W);
   for (let x = 0; x < W; x++) {
-    const ym = (yTopCol[x] + yBotCol[x]) >> 1;
-    const bnd = Math.max(12, (yBotCol[x] - yTopCol[x]) >> 2);
     let s = 0, c = 0;
-    for (let y = ym - bnd; y <= ym + bnd; y++) {
+    for (let y = y0; y <= y1; y++) {
       const i = (y * W + x) * 4;
       s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
       c++;
     }
     colAvg[x] = c ? s / c : 0;
   }
+  // Interpolate across +/-5px around every detected color line
+  for (const cl of colorLines) {
+    const xL = Math.max(0, cl.x - 5), xR = Math.min(W - 1, cl.x + 5);
+    const vL = colAvg[xL], vR = colAvg[xR];
+    for (let x = xL; x <= xR; x++) {
+      colAvg[x] = vL + ((vR - vL) * (x - xL)) / Math.max(1, xR - xL);
+    }
+  }
 
-  // 5. Exact Frequency-Locked Goertzel / DFT energy at true bar cycle period: cyclePx = pxPer100 * (13.714 / tvl)
-  //    Measures ONLY the true bar spatial frequency at each TVL � completely ignores wide moire waves & glare!
-  const raw = [];
-  const win = Math.max(10, Math.round(pxPer100 * 0.22));
-  const minValidX = xScreenLeft + Math.round(pxPer100 * 0.30);
-  const maxValidX = x1000 - win - 6;
-
+  // 4. Frequency-locked DFT modulation across 200..1000 TVL
+  const raw = [], win = Math.max(10, Math.round(pxPer100 * 0.22));
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = Math.round(x200 + ((tvl - 200) / 100) * pxPer100);
-    if (cx < minValidX || cx > maxValidX) continue;
-    const cyclePx = Math.max(2.05, pxPer100 * (13.714 / tvl));
+    if (cx < win + 4 || cx > W - win - 5) continue;
+    const cyclePx = pxPer100 * (13.714 / tvl);
+    if (cyclePx < 2.95) continue;
     const omega = (2.0 * Math.PI) / cyclePx;
-
     let mean = 0, cnt = 0;
     for (let dx = -win; dx <= win; dx++) { mean += colAvg[cx + dx]; cnt++; }
     mean /= Math.max(1, cnt);
-
     let re = 0, im = 0;
     for (let dx = -win; dx <= win; dx++) {
       const v = colAvg[cx + dx] - mean;
       re += v * Math.cos(omega * dx);
       im += v * Math.sin(omega * dx);
     }
-    const toneAmp = (2.0 * Math.hypot(re, im)) / Math.max(1, cnt);
-    const mod = toneAmp / Math.max(25, mean);
-    raw.push({ tvl, mod, cx });
+    raw.push({ tvl, mod: ((2.0 * Math.hypot(re, im)) / Math.max(1, cnt)) / Math.max(25, mean), cx });
   }
 
-  const sortedBase = [...raw.slice(0, Math.min(18, raw.length))].sort((a, b) => b.mod - a.mod);
-  const baseMod = Math.max(0.04, sortedBase.slice(0, 5).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(5, sortedBase.length)));
-
-  const smoothed = raw.map((pt, idx) => {
-    let s = 0, c = 0;
-    for (let k = -2; k <= 2; k++) {
-      if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
-    }
-    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
-  });
-
-  // Measure ruler spacing regularity (0..1) so background noise never triggers auto-lock
-  let rulerConfidence = 0;
-  if (ticks.length >= 4) {
-    let errSum = 0;
-    for (let k = 1; k < ticks.length; k++) {
-      errSum += Math.abs((ticks[k] - ticks[k - 1]) - pxPer100) / pxPer100;
-    }
-    rulerConfidence = Math.max(0, 1.0 - (errSum / (ticks.length - 1)) * 4.0);
-  }
-
-  // Reject frequencies past camera Nyquist alias limit (cyclePx < 2.95 px)
-  const validProfile = smoothed.filter(pt => (pxPer100 * (13.714 / pt.tvl)) >= 2.95);
-
-  // Check that interior bars (350..500 TVL) have strong resolved contrast (rejects misaligned/glare frames)
-  const midBars = validProfile.filter(p => p.tvl >= 350 && p.tvl <= 500);
-  const maxMidMTF = midBars.length ? Math.max(...midBars.map(p => p.normMTF)) : 0;
-  const hasStrongBars = maxMidMTF >= 0.45;
-
-  // Find the resolved bar peak inside 360..550 TVL and pinpoint the FIRST sustained collapse (<= 0.24 for 3 steps) after it
-  let peakIdx = -1;
-  for (let i = 0; i < validProfile.length; i++) {
-    if (validProfile[i].tvl >= 360 && validProfile[i].tvl <= 550 && validProfile[i].normMTF >= 0.35) {
-      peakIdx = i;
-    }
-    // Stop advancing peakIdx once the bars have collapsed for 3 consecutive steps
-    if (peakIdx >= 0 && i > peakIdx + 2 &&
-        validProfile[i].normMTF <= 0.24 && validProfile[i-1].normMTF <= 0.24 && validProfile[i-2].normMTF <= 0.24) {
-      break;
-    }
-  }
-
-  let cutoffTVL = validProfile.length ? validProfile[validProfile.length - 1].tvl : 1000;
-  let cutoffX = validProfile.length ? validProfile[validProfile.length - 1].cx : maxValidX;
-  if (peakIdx >= 0) {
-    for (let j = peakIdx; j < validProfile.length - 2; j++) {
-      if (validProfile[j].normMTF <= 0.24 && validProfile[j + 1].normMTF <= 0.24 && validProfile[j + 2].normMTF <= 0.24) {
-        cutoffTVL = validProfile[j].tvl;
-        cutoffX = validProfile[j].cx;
-        break;
-      }
-    }
-  }
-
-  const x600 = Math.round(x200 + 4.0 * pxPer100);
-  return { yTopCol, yBotCol, ticks, x600, pxPer100, rulerConfidence, hasStrongBars, sharpness, cutoffTVL, cutoffX, profile: validProfile };
+  const interior = raw.filter(p => p.tvl >= 310 && p.tvl <= 460);
+  const basePool = interior.length >= 4 ? interior : raw.slice(0, Math.min(12, raw.length));
+  const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
+const baseMod = Math.max(0.02, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
+const profile = raw.map((pt, idx) => {
+let s = 0, c = 0;
+for (let k = -3; k <= 3; k++) if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
+return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
+});
+// Stop peak tracking at first sustained MTF collapse (<= 0.26 for 3 steps) so 650+ moire bumps never re-trigger
+let peakIdx = -1;
+for (let i = 0; i < profile.length; i++) {
+if (profile[i].tvl >= 360 && profile[i].tvl <= 560 && profile[i].normMTF >= 0.35) peakIdx = i;
+if (peakIdx >= 0 && i > peakIdx + 2 &&
+profile[i].normMTF <= 0.26 && profile[i-1].normMTF <= 0.26 && profile[i-2].normMTF <= 0.26) break;
 }
-
-function updateMeters(sharpness, tickCount) {
-  const fBar = document.getElementById('focusBar');
-  fBar.style.width = Math.min(100, Math.round((sharpness / 15) * 100)) + '%';
-  fBar.style.background = sharpness >= 9 ? '#3fb950' : sharpness >= 5 ? '#d29922' : '#f85149';
-  document.getElementById('focusLbl').textContent = sharpness >= 9 ? 'SHARP' : sharpness >= 5 ? 'SOFT' : 'BLURRY';
-
-  const rBar = document.getElementById('rulerBar');
-  rBar.style.width = Math.min(100, Math.round((tickCount / 6) * 100)) + '%';
-  rBar.style.background = tickCount >= 3 ? '#3fb950' : '#d29922';
-  document.getElementById('rulerLbl').textContent = `${tickCount} TICKS`;
+let cutoffTVL = profile.length ? profile[profile.length - 1].tvl : 1000;
+let cutoffX = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.8);
+if (peakIdx >= 0) {
+for (let j = peakIdx; j < profile.length - 2; j++) {
+if (profile[j].normMTF <= 0.26 && profile[j + 1].normMTF <= 0.26 && profile[j + 2].normMTF <= 0.26) {
+cutoffTVL = profile[j].tvl; cutoffX = profile[j].cx; break;
 }
-
-function drawLiveOverlay(res) {
-  const W = mainCanvas.width;
-  for (const tx of res.ticks) {
-    const is600 = res.x600 && Math.abs(tx - res.x600) < 8;
-    mctx.fillStyle = is600 ? '#d29922' : '#58a6ff';
-    mctx.beginPath();
-    mctx.arc(tx, Math.max(6, res.yTopCol[tx] - 12), Math.max(4, Math.round(W * (is600 ? 0.007 : 0.005))), 0, Math.PI * 2);
-    mctx.fill();
-  }
 }
-
-let sessionPasses = [];
-document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
-document.getElementById('dlDataBtn').onclick = () => {
-  if (!sessionPasses.length) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = {
-    version: "v0.016",
-    total_passes: sessionPasses.length,
-    passes: sessionPasses
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `tvl_session_${sessionPasses.length}passes_${Date.now()}.json`;
-  a.click();
+}
+return { colorLines, pxPer100, sharpness, cutoffTVL, cutoffX, profile };
+}
+function updateMeters(sharpness, lineCount) {
+const fBar = document.getElementById('focusBar');
+fBar.style.width = Math.min(100, Math.round((sharpness / 22) * 100)) + '%';
+fBar.style.background = sharpness >= 15 ? '#3fb950' : sharpness >= 9 ? '#d29922' : '#f85149';
+document.getElementById('focusLbl').textContent = sharpness >= 15 ? 'SHARP' : sharpness >= 9 ? 'SOFT' : 'BLUR';
+const rBar = document.getElementById('rulerBar');
+rBar.style.width = Math.min(100, Math.round((lineCount / 6) * 100)) + '%';
+rBar.style.background = lineCount >= 3 ? '#3fb950' : '#d29922';
+document.getElementById('rulerLbl').textContent = lineCount + ' LINES';
+}
+function drawColorOverlay(res) {
+const W = mainCanvas.width, H = mainCanvas.height;
+for (const cl of res.colorLines) {
+mctx.fillStyle = '#ffffff';
+mctx.beginPath();
+mctx.arc(cl.x, Math.round(H * 0.18), Math.max(5, Math.round(W * 0.005)), 0, Math.PI * 2);
+mctx.fill();
+mctx.font = 'bold ' + Math.max(12, Math.round(W * 0.011)) + 'px sans-serif';
+mctx.fillText(cl.tvl, cl.x - 12, Math.round(H * 0.16));
+}
+}
+function renderFinalResult(rawFrame, res, burstTVLs) {
+const W = mainCanvas.width, H = mainCanvas.height;
+mctx.putImageData(rawFrame, 0, 0);
+drawColorOverlay(res);
+mctx.strokeStyle = '#3fb950';
+mctx.lineWidth = Math.max(4, Math.round(W * 0.005));
+mctx.beginPath();
+mctx.moveTo(res.cutoffX, Math.round(H * 0.22));
+mctx.lineTo(res.cutoffX, Math.round(H * 0.78));
+mctx.stroke();
+passCounter++;
+const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
+const curve25 = {};
+for (const p of res.profile) if (p.tvl % 25 === 0) curve25[p.tvl + 'TVL'] = Number(p.normMTF.toFixed(3));
+sessionPasses['Pass' + passCounter] = {
+known_tvl: known,
+predicted_tvl: res.cutoffTVL,
+burst_top3_tvls: burstTVLs,
+error_tvl: known ? (res.cutoffTVL - known) : null,
+sharpness: Number(res.sharpness.toFixed(2)),
+pxPer100: Number(res.pxPer100.toFixed(1)),
+color_lines_locked: res.colorLines,
+curve_every_25_tvl: curve25
 };
-
-function renderFinalResult(rawFrame, res) {
-  const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
-  sessionPasses.push({
-    pass: sessionPasses.length + 1,
-    known_true_tvl: known,
-    width: mainCanvas.width,
-    height: mainCanvas.height,
-    sharpness: Number(res.sharpness.toFixed(2)),
-    pxPer100: Number(res.pxPer100.toFixed(2)),
-    rulerConfidence: Number((res.rulerConfidence || 0).toFixed(3)),
-    ticks: res.ticks,
-    predicted_tvl: res.cutoffTVL,
-    profile: res.profile.map(p => ({ tvl: p.tvl, cx: p.cx, normMTF: Number(p.normMTF.toFixed(4)) }))
-  });
-  document.getElementById('dlDataBtn').textContent = `Download All Passes (${sessionPasses.length})`;
-  const W = mainCanvas.width, H = mainCanvas.height;
-  mctx.putImageData(rawFrame, 0, 0);
-  drawLiveOverlay(res);
-
-  const ymCut = (res.yTopCol[res.cutoffX] + res.yBotCol[res.cutoffX]) >> 1;
-  const bndCut = Math.max(14, (res.yBotCol[res.cutoffX] - res.yTopCol[res.cutoffX]) >> 2);
-  mctx.strokeStyle = '#3fb950';
-  mctx.lineWidth = Math.max(3, Math.round(W * 0.005));
-  mctx.beginPath();
-  mctx.moveTo(res.cutoffX, Math.max(0, ymCut - bndCut * 1.8));
-  mctx.lineTo(res.cutoffX, Math.min(H, ymCut + bndCut * 1.8));
-  mctx.stroke();
-
-  updateMeters(res.sharpness, res.ticks.length);
-  document.getElementById('tvlOut').textContent = `~${res.cutoffTVL} TVL`;
-  document.getElementById('tvlSub').textContent = `Locked (${res.ticks.length} ticks • ${Math.round(res.pxPer100)} px / 100 TVL)`;
-  document.getElementById('qcFocus').className = res.sharpness >= 9 ? 'qc ok' : 'qc warn';
-  document.getElementById('qcFocus').innerHTML = `<b>Focus Check:</b> ${res.sharpness >= 9 ? 'SHARP' : 'SOFT'} (${res.sharpness.toFixed(1)})`;
-  document.getElementById('qcSignal').className = 'qc ok';
-  document.getElementById('qcSignal').innerHTML = `<b>Glare-Immune MTF:</b> Sustained cutoff locked at <b>~${res.cutoffTVL} TVL</b>.`;
-  drawGraph(res.profile, res.cutoffTVL);
+document.getElementById('dlDataBtn').textContent = 'Download All Passes (' + passCounter + ')';
+updateMeters(res.sharpness, res.colorLines.length);
+document.getElementById('tvlOut').textContent = '~' + res.cutoffTVL + ' TVL';
+document.getElementById('tvlSub').textContent = 'Locked ' + res.colorLines.length + ' color lines - ' + Math.round(res.pxPer100) + ' px / 100 TVL';
+document.getElementById('qcFocus').className = res.sharpness >= 15 ? 'qc ok' : 'qc warn';
+document.getElementById('qcFocus').innerHTML = 'Focus Check: ' + (res.sharpness >= 15 ? 'SHARP' : 'SOFT') + ' (' + res.sharpness.toFixed(1) + ')';
+document.getElementById('qcSignal').className = 'qc ok';
+document.getElementById('qcSignal').innerHTML = 'Color Ruler & MTF: Burst shots [' + burstTVLs.join(', ') + '] -> Median ~' + res.cutoffTVL + ' TVL.';
+drawGraph(res.profile, res.cutoffTVL);
 }
-
 function drawGraph(profile, cutoffTVL) {
-  const W = gCanvas.width, H = gCanvas.height;
-  gctx.fillStyle = '#0d1117'; gctx.fillRect(0, 0, W, H);
-  gctx.strokeStyle = '#21262d'; gctx.lineWidth = 1;
-  for (let tvl = 200; tvl <= 1000; tvl += 200) {
-    const x = 26 + ((tvl - 200) / 800) * (W - 40);
-    gctx.beginPath(); gctx.moveTo(x, 10); gctx.lineTo(x, H - 22); gctx.stroke();
-    gctx.fillStyle = '#8b949e'; gctx.font = '11px sans-serif'; gctx.fillText(tvl, x - 11, H - 7);
-  }
-  const y30 = (H - 22) - 0.30 * (H - 34);
-  gctx.strokeStyle = 'rgba(248, 81, 73, 0.5)'; gctx.setLineDash([4, 4]);
-  gctx.beginPath(); gctx.moveTo(26, y30); gctx.lineTo(W - 14, y30); gctx.stroke(); gctx.setLineDash([]);
-  gctx.strokeStyle = '#58a6ff'; gctx.lineWidth = 2.5; gctx.beginPath();
-  profile.forEach((pt, idx) => {
-    const x = 26 + ((pt.tvl - 200) / 800) * (W - 40);
-    const y = (H - 22) - pt.normMTF * (H - 34);
-    if (idx === 0) gctx.moveTo(x, y); else gctx.lineTo(x, y);
-  });
-  gctx.stroke();
-  const cx = 26 + ((cutoffTVL - 200) / 800) * (W - 40);
-  gctx.strokeStyle = '#3fb950'; gctx.lineWidth = 2; gctx.beginPath(); gctx.moveTo(cx, 10); gctx.lineTo(cx, H - 22); gctx.stroke();
+const W = gCanvas.width, H = gCanvas.height;
+gctx.fillStyle = '#0d1117'; gctx.fillRect(0, 0, W, H);
+gctx.strokeStyle = '#21262d'; gctx.lineWidth = 1;
+for (let tvl = 200; tvl <= 1000; tvl += 200) {
+const x = 26 + ((tvl - 200) / 800) * (W - 40);
+gctx.beginPath(); gctx.moveTo(x, 10); gctx.lineTo(x, H - 22); gctx.stroke();
+gctx.fillStyle = '#8b949e'; gctx.font = '11px sans-serif'; gctx.fillText(tvl, x - 11, H - 7);
 }
-</script>
-</body>
-</html>
+const y26 = (H - 22) - 0.26 * (H - 34);
+gctx.strokeStyle = 'rgba(248, 81, 73, 0.5)'; gctx.setLineDash([4, 4]);
+gctx.beginPath(); gctx.moveTo(26, y26); gctx.lineTo(W - 14, y26); gctx.stroke(); gctx.setLineDash([]);
+gctx.strokeStyle = '#58a6ff'; gctx.lineWidth = 2.5; gctx.beginPath();
+profile.forEach((pt, idx) => {
+const x = 26 + ((pt.tvl - 200) / 800) * (W - 40), y = (H - 22) - pt.normMTF * (H - 34);
+if (idx === 0) gctx.moveTo(x, y); else gctx.lineTo(x, y);
+});
+gctx.stroke();
+const cx = 26 + ((cutoffTVL - 200) / 800) * (W - 40);
+gctx.strokeStyle = '#3fb950'; gctx.lineWidth = 2; gctx.beginPath(); gctx.moveTo(cx, 10); gctx.lineTo(cx, H - 22); gctx.stroke();
+}
+
+
+
