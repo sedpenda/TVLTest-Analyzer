@@ -170,7 +170,7 @@ function liveScannerLoop() {
     }
   } else {
 lockHistory = []; banner.style.color = '#58a6ff';
-banner.textContent = res.ticks.length < 5 ? Searching for ruler (${res.ticks.length}/5 ticks)... :
+banner.textContent = res.ticks.length < 5 ? `Searching for ruler (${res.ticks.length}/5 ticks)...` :
 res.peakBarSignal < 0.045 ? 'Ruler locked - center the sweep bars vertically in view...' : 'Hold steady - sharpening focus...';
 }
 liveTimer = requestAnimationFrame(liveScannerLoop);
@@ -306,7 +306,7 @@ document.getElementById('focusLbl').textContent = sharpness >= 18 ? 'SHARP' : sh
 const rBar = document.getElementById('rulerBar');
 rBar.style.width = Math.min(100, Math.round((tickCount / 6) * 100)) + '%';
 rBar.style.background = tickCount >= 5 ? '#3fb950' : '#d29922';
-document.getElementById('rulerLbl').textContent = ${tickCount}/5;
+document.getElementById('rulerLbl').textContent = `${tickCount}/5`;
 const bBar = document.getElementById('barBar');
 bBar.style.width = Math.min(100, Math.round((peakBarSignal / 0.08) * 100)) + '%';
 bBar.style.background = peakBarSignal >= 0.045 ? '#3fb950' : '#d29922';
@@ -328,20 +328,20 @@ mctx.beginPath(); mctx.moveTo(res.cutoffX, Math.max(0, ymCut - bndCut * 1.8)); m
 passCounter++;
 const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
 const curve25 = {};
-for (const p of res.profile) if (p.tvl % 25 === 0) curve25[${p.tvl}_TVL] = Number(p.normMTF.toFixed(3));
-sessionPasses[Pass_${passCounter}] = {
+for (const p of res.profile) if (p.tvl % 25 === 0) curve25[`${p.tvl}_TVL`] = Number(p.normMTF.toFixed(3));
+sessionPasses[`Pass_${passCounter}`] = {
 known_tvl: known, predicted_tvl: res.cutoffTVL, error_tvl: known ? (res.cutoffTVL - known) : null,
 sharpness: Number(res.sharpness.toFixed(2)), peakBarSignal: Number(res.peakBarSignal.toFixed(4)),
 pxPer100: Number(res.pxPer100.toFixed(1)), ticks_found: res.ticks, curve_every_25_tvl: curve25
 };
-document.getElementById('dlDataBtn').textContent = Download All Passes (${passCounter});
+document.getElementById('dlDataBtn').textContent = `Download All Passes (${passCounter})`;
 updateMeters(res.sharpness, res.ticks.length, res.peakBarSignal);
-document.getElementById('tvlOut').textContent = ~${res.cutoffTVL} TVL;
-document.getElementById('tvlSub').textContent = Locked (${res.ticks.length} ticks - ${Math.round(res.pxPer100)} px / 100 TVL);
+document.getElementById('tvlOut').textContent = `~${res.cutoffTVL} TVL`;
+document.getElementById('tvlSub').textContent = `Locked (${res.ticks.length} ticks - ${Math.round(res.pxPer100)} px / 100 TVL)`;
 document.getElementById('qcFocus').className = res.sharpness >= 18 ? 'qc ok' : 'qc warn';
-document.getElementById('qcFocus').innerHTML = <b>Focus Check:</b> ${res.sharpness >= 18 ? 'SHARP' : 'SOFT'} (${res.sharpness.toFixed(1)});
+document.getElementById('qcFocus').innerHTML = `<b>Focus Check:</b> ${res.sharpness >= 18 ? 'SHARP' : 'SOFT'} (${res.sharpness.toFixed(1)})`;
 document.getElementById('qcSignal').className = 'qc ok';
-document.getElementById('qcSignal').innerHTML = <b>MTF Lock:</b> Cutoff locked at <b>~${res.cutoffTVL} TVL</b> (38% threshold).;
+document.getElementById('qcSignal').innerHTML = `<b>MTF Lock:</b> Cutoff locked at <b>~${res.cutoffTVL} TVL</b> (38% threshold).`;
 drawGraph(res.profile, res.cutoffTVL);
 }
 function drawGraph(profile, cutoffTVL) {
