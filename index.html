@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.052</title>
+<title>TVLTest Analyzer v0.053</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.052 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.053 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.052", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.053", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -167,12 +167,16 @@ function livePreviewLoop() {
     const rightHalf = xRight - greenLine.x;
     centerLineSkew = Math.abs(leftHalf - rightHalf) / (xRight - res.xSweepL);
   }
+  const yMidLeft = res.yBotCol ? (res.yTopCol[xLProbe] + res.yBotCol[xLProbe]) * 0.5 : H * 0.5;
+  const yMidRight = res.yBotCol ? (res.yTopCol[xRProbe] + res.yBotCol[xRProbe]) * 0.5 : H * 0.5;
+  const rollTiltPx = Math.abs(yMidLeft - yMidRight);
+  const isLevel = rollTiltPx < Math.max(16, (xRProbe - xLProbe) * 0.018);
   const isStraightOn = keystoneSkew < 0.11 && centerLineSkew < 0.11;
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 6;
   const beamPaced = !window.lastRefTime || (nowMs - window.lastRefTime) >= 85;
-  if (res.sharpness >= 14.0 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isStill && beamPaced) {
+  if (res.sharpness >= 14.0 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
   }
@@ -196,8 +200,10 @@ function livePreviewLoop() {
     banner.style.color = '#58a6ff';
     banner.textContent = !goodSpan
       ? (!fullVerticalFit || !fullHorizFit ? 'Adjust framing so the entire chart (top, bottom & sides) fits inside the screen' : 'Move slightly closer so the chart fills ~75% of the screen')
-      : !isStraightOn
-        ? 'Stand directly in front of the CRT (camera angled too far to the side)'
+      : !isLevel
+        ? 'Level the camera horizontally (chart is tilted)'
+        : !isStraightOn
+          ? 'Stand directly in front of the CRT (camera angled too far to the side)'
         : !isCentered
           ? 'Center the Horizontal Sweep chart horizontally in the frame'
           : res.sharpness < 14.0
