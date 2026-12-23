@@ -160,7 +160,7 @@ document.getElementById('fileInput').onchange = e => {
   r.readAsDataURL(f);
 };
 
-// Follow curved CRT top/bottom borders column-by-column & lock onto visible 100-TVL ruler ticks
+// Follow curved CRT top/bottom borders & lock onto 100-TVL ruler ticks
 function calibrateSweepRuler(data, W, H) {
   let yTopCol = new Int32Array(W);
   let yBotCol = new Int32Array(W);
@@ -184,7 +184,7 @@ function calibrateSweepRuler(data, W, H) {
     yBotCol[x] = bestB;
   }
 
-  // Find active horizontal sweep span inside CRT glass (xScreenLeft .. x1000)
+  // Active sweep glass bounds (xScreenLeft .. x1000)
   let colBright = new Float32Array(W), maxB = 1;
   for (let x = 0; x < W; x++) {
     const ym = (yTopCol[x] + yBotCol[x]) >> 1;
@@ -201,18 +201,18 @@ function calibrateSweepRuler(data, W, H) {
 
   let xScreenLeft = Math.floor(W * 0.04), x1000 = Math.floor(W * 0.94);
   for (let x = Math.floor(W * 0.02); x < Math.floor(W * 0.35); x++) {
-    if (colBright[x] > maxB * 0.32 && colBright[x + 6] > maxB * 0.32) { xScreenLeft = x; break; }
+    if (colBright[x] > maxB * 0.35 && colBright[x + 8] > maxB * 0.35) { xScreenLeft = x; break; }
   }
-  for (let x = Math.floor(W * 0.98); x > Math.floor(W * 0.70); x--) {
-    if (colBright[x] > maxB * 0.32 && colBright[x - 6] > maxB * 0.32) { x1000 = x; break; }
+  for (let x = Math.floor(W * 0.98); x > Math.floor(W * 0.68); x--) {
+    if (colBright[x] > maxB * 0.35 && colBright[x - 8] > maxB * 0.35) { x1000 = x; break; }
   }
 
-  // Detect 100-TVL ruler ticks directly above yTopCol[x] (following CRT curvature!)
+  // Detect 100-TVL major ruler ticks above yTopCol[x]
   let tickSig = new Float32Array(W);
-  for (let x = xScreenLeft + 10; x < x1000 - 10; x++) {
+  for (let x = xScreenLeft + 8; x < x1000 - 8; x++) {
     const yt = yTopCol[x];
     let s = 0, c = 0;
-    for (let dy = 6; dy <= 18; dy++) {
+    for (let dy = 6; dy <= 20; dy++) {
       const y = Math.max(0, yt - dy);
       const i = (y * W + x) * 4;
       s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
@@ -222,15 +222,16 @@ function calibrateSweepRuler(data, W, H) {
   }
 
   let ticks = [];
-  const minGap = Math.round((x1000 - xScreenLeft) * 0.09);
-  for (let x = xScreenLeft + 15; x < x1000 - 20; x++) {
-    const bg = (tickSig[x - 8] + tickSig[x + 8]) * 0.5;
-    if (tickSig[x] - bg > 22 && tickSig[x] >= tickSig[x - 1] && tickSig[x] >= tickSig[x + 1]) {
+  const minGap = Math.round((x1000 - xScreenLeft) * 0.095);
+  for (let x = xScreenLeft + 12; x < x1000 - 15; x++) {
+    const bg = (tickSig[x - 7] + tickSig[x + 7]) * 0.5;
+    if (tickSig[x] - bg > 18 && tickSig[x] >= tickSig[x - 1] && tickSig[x] >= tickSig[x + 1]) {
       if (!ticks.length || x - ticks[ticks.length - 1] > minGap) ticks.push(x);
     }
   }
 
-  let pxPer100 = (x1000 - xScreenLeft) / 7.2;
+  // Fallback assumes ~7.25 divisions visible when 200 TVL is near/off left bezel
+  let pxPer100 = (x1000 - xScreenLeft) / 7.25;
   if (ticks.length >= 2) {
     let diffs = [];
     for (let k = 1; k < ticks.length; k++) diffs.push(ticks[k] - ticks[k - 1]);
@@ -238,7 +239,7 @@ function calibrateSweepRuler(data, W, H) {
     pxPer100 = diffs[Math.floor(diffs.length / 2)];
   }
   const x200 = x1000 - 8.0 * pxPer100;
-  return { yTopCol, yBotCol, xScreenLeft, x200, x1000, pxPer100, tickCount: ticks.length };
+  return { yTopCol, yBotCol, xScreenLeft, x200, x1000, pxPer100, ticks };
 }
 
 function measureSharpness(data, W, H) {
@@ -283,13 +284,13 @@ function analyzeSweep() {
     ? `<b>Focus Check:</b> SHARP (${q.acutance.toFixed(1)}) — Clean bar edges locked.`
     : `<b>Focus Check:</b> SOFT/BLURRY (${q.acutance.toFixed(1)}) — Tap screen to focus on phosphors.`;
 
-  const { yTopCol, yBotCol, xScreenLeft, x200, x1000, pxPer100, tickCount } = calibrateSweepRuler(data, W, H);
+  const { yTopCol, yBotCol, xScreenLeft, x200, x1000, pxPer100, ticks } = calibrateSweepRuler(data, W, H);
 
-  // Average vertically inside the sweep box (eliminates horizontal scanline lines!)
+  // Column-averaged luminance (erases horizontal scanline lines while preserving vertical bars!)
   let colAvg = new Float32Array(W);
   for (let x = 0; x < W; x++) {
     const ym = (yTopCol[x] + yBotCol[x]) >> 1;
-    const bnd = Math.max(10, (yBotCol[x] - yTopCol[x]) >> 2);
+    const bnd = Math.max(12, (yBotCol[x] - yTopCol[x]) >> 2);
     let s = 0, c = 0;
     for (let y = ym - bnd; y <= ym + bnd; y++) {
       const i = (y * W + x) * 4;
@@ -299,35 +300,33 @@ function analyzeSweep() {
     colAvg[x] = c ? s / c : 0;
   }
 
-  // Measure high-frequency local bar modulation only inside visible CRT glass (x >= xScreenLeft + win)
+  // Measure true peak-to-valley bar amplitude (P90 - P10 of colAvg) inside each local 16px window
   const raw = [];
-  const win = Math.max(8, Math.round(pxPer100 * 0.20));
-  const minValidX = xScreenLeft + win + 6;
+  const win = Math.max(7, Math.round(pxPer100 * 0.16));
+  const minValidX = xScreenLeft + Math.round(pxPer100 * 0.35);
   const maxValidX = x1000 - win - 6;
 
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = Math.round(x200 + ((tvl - 200) / 100) * pxPer100);
     if (cx < minValidX || cx > maxValidX) continue;
-    let hpSum = 0, meanSum = 0, cnt = 0;
-    for (let x = cx - win; x <= cx + win; x++) {
-      const hp = Math.abs(colAvg[x] - 0.5 * (colAvg[x - 1] + colAvg[x + 1]));
-      hpSum += hp;
-      meanSum += colAvg[x];
-      cnt++;
-    }
-    const mod = cnt ? (hpSum / Math.max(20, meanSum)) : 0;
-    raw.push({ tvl, mod, cx });
+    let vals = [];
+    for (let x = cx - win; x <= cx + win; x++) vals.push(colAvg[x]);
+    vals.sort((a, b) => a - b);
+    const p10 = vals[Math.floor(vals.length * 0.12)];
+    const p90 = vals[Math.floor(vals.length * 0.88)];
+    const amp = Math.max(0, (p90 - p10) / Math.max(30, p90 + p10));
+    raw.push({ tvl, amp, cx });
   }
 
-  // Baseline modulation from the first 6 visible windows inside the CRT screen (e.g. 300-330 TVL)
-  const baseSlice = raw.slice(0, Math.min(6, raw.length));
-  const baseMod = Math.max(0.03, baseSlice.reduce((a, b) => a + b.mod, 0) / Math.max(1, baseSlice.length));
-  const startScanTVL = raw.length ? raw[0].tvl + 35 : 335;
+  // Baseline amplitude from the clearest bars on the left side of the visible screen (e.g. 330-400 TVL)
+  const sortedBase = [...raw.slice(0, Math.min(14, raw.length))].sort((a, b) => b.amp - a.amp);
+  const baseAmp = Math.max(0.08, sortedBase.slice(0, 4).reduce((a, b) => a + b.amp, 0) / Math.max(1, Math.min(4, sortedBase.length)));
+  const startScanTVL = raw.length ? Math.max(360, raw[0].tvl + 45) : 380;
 
   let cutoffTVL = 1000, cutoffX = maxValidX, found = false;
   const profile = raw.map(pt => {
-    const normMTF = Math.min(1, pt.mod / baseMod);
-    if (!found && pt.tvl >= startScanTVL && normMTF < 0.34) {
+    const normMTF = Math.min(1, pt.amp / baseAmp);
+    if (!found && pt.tvl >= startScanTVL && normMTF < 0.35) {
       cutoffTVL = pt.tvl;
       cutoffX = pt.cx;
       found = true;
@@ -335,7 +334,15 @@ function analyzeSweep() {
     return { tvl: pt.tvl, normMTF };
   });
 
+  // Draw detected ruler ticks (blue dots) + green TVL cutoff line
   mctx.putImageData(imgData, 0, 0);
+  mctx.fillStyle = '#58a6ff';
+  for (const tx of ticks) {
+    mctx.beginPath();
+    mctx.arc(tx, Math.max(6, yTopCol[tx] - 12), Math.max(4, Math.round(W * 0.005)), 0, Math.PI * 2);
+    mctx.fill();
+  }
+
   const ymCut = (yTopCol[cutoffX] + yBotCol[cutoffX]) >> 1;
   const bndCut = Math.max(14, (yBotCol[cutoffX] - yTopCol[cutoffX]) >> 2);
   mctx.strokeStyle = '#3fb950';
@@ -346,10 +353,10 @@ function analyzeSweep() {
   mctx.stroke();
 
   document.getElementById('tvlOut').textContent = `~${cutoffTVL} TVL`;
-  document.getElementById('tvlSub').textContent = `Ruler-Locked (${tickCount} ticks • ${Math.round(pxPer100)} px / 100 TVL)`;
+  document.getElementById('tvlSub').textContent = `Ruler-Locked (${ticks.length} ticks • ${Math.round(pxPer100)} px / 100 TVL)`;
   const qcSignal = document.getElementById('qcSignal');
   qcSignal.className = 'qc ok';
-  qcSignal.innerHTML = `<b>Ruler &amp; MTF Lock:</b> Detected bar cutoff at <b>~${cutoffTVL} TVL</b>.`;
+  qcSignal.innerHTML = `<b>Ruler &amp; MTF Lock:</b> Detected bar cutoff at <b>~${cutoffTVL} TVL</b> (blue dots = locked ruler ticks).`;
   drawGraph(profile, cutoffTVL);
 }
 
