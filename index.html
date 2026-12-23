@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.043</title>
+<title>TVLTest Analyzer v0.044</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.043 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.044 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -52,7 +52,7 @@
         <video id="vid" playsinline muted></video>
         <canvas id="mainCanvas" width="1280" height="720"></canvas>
       </div>
-      <div class="scan-banner" id="scanBanner">Tap "Start Camera Scan" and point at the Horizontal Sweep chart</div>
+      <div class="scan-banner" id="scanBanner">Dim room lights & turn off nearby screens — tap "Start Camera Scan" straight-on</div>
       <div class="meter-row">
         <div class="meter">
           <div style="display:flex;justify-content:space-between;"><span>Camera Focus</span><b id="focusLbl">Waiting</b></div>
@@ -68,7 +68,7 @@
       <div class="readout">
         <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured CRT Resolution</div>
         <div class="tvl-val" id="tvlOut">- TVL</div>
-        <div class="tvl-note" id="tvlSub">Aim at the Horizontal Sweep chart to measure</div>
+        <div class="tvl-note" id="tvlSub">For best accuracy: dark room, no other screens on, camera centered straight-on</div>
       </div>
       <div class="qc" id="qcFocus"><b>Focus Quality:</b> Waiting for camera or photo...</div>
       <div class="qc" id="qcSignal"><b>Chart Alignment:</b> Waiting for camera or photo...</div>
@@ -90,7 +90,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.043", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.044", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -402,7 +402,7 @@ function evaluateFrame(data, W, H) {
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
 function computeCutoffFromProfile(profile, W, pxPer100) {
-  const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 2.65)) : 800;
+  const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 2.50)) : 800;
 
   let lastPeakIdx = -1;
   for (let i = 0; i < profile.length; i++) {
