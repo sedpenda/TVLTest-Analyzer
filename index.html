@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.066</title>
+<title>TVLTest Analyzer v0.067</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.066 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.067 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.066", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.067", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -460,8 +460,17 @@ function evaluateFrame(data, W, H) {
 
     const moireChroma = cCnt ? chromaSum / cCnt : 0;
     // Fuse 3-bin spectral bar energy + grayscale dynamic range + chromatic moire attenuation
-    const cleanMod = toneMod * (0.80 + 0.20 * Math.min(1.5, lumaSpan));
-    raw.push({ tvl, mod: cleanMod, cx });
+    // Measure local high-frequency column roughness (stays active across circular moire rings, collapses at true beam limit!)
+    let diff1 = 0, d1Cnt = 0;
+    for (let dx = -halfWin; dx < halfWin; dx++) {
+      diff1 += Math.abs(colAvg[cx + dx + 1] - colAvg[cx + dx]);
+      d1Cnt++;
+    }
+    const localRough = (d1Cnt ? diff1 / d1Cnt : 0) / meanLum;
+
+    // Fuse 3-bin spectral bar energy (75%) + moire-sensitive local roughness (25%), scaled by grey-crush span
+    const combinedSignal = (0.75 * toneMod + 0.25 * localRough) * (0.80 + 0.20 * Math.min(1.5, lumaSpan));
+    raw.push({ tvl, mod: combinedSignal, cx });
   }
 
   // Normalize against clean resolved bar region (280..420 TVL, well clear of the 200 TVL left border!)
@@ -491,25 +500,28 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
 
   for (let i = 0; i < profile.length; i++) {
     if (profile[i].tvl > opticCeiling) break;
-    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.25) {
+    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.24) {
       seenResolved = true;
       lastGoodIdx = i;
     }
-    // Once resolved bars (>= 0.40) have been seen, lock onto the FIRST sustained 35-TVL (7-step) collapse <= 0.22!
-    if (seenResolved && profile[i].tvl >= 480 && i >= lastGoodIdx + 6) {
+    // Keep advancing lastGoodIdx across active moire interference rings (>= 0.145) before true blackout!
+    if (seenResolved && profile[i].tvl >= 500 && profile[i].normMTF >= 0.145) {
+      lastGoodIdx = i;
+    }
+    // Lock cutoff once BOTH bars and moire interference collapse permanently (<= 0.135 for 6 steps = 30 TVL)
+    if (seenResolved && profile[i].tvl >= 520 && i >= lastGoodIdx + 6) {
       let sustainedDrop = true;
       for (let k = 0; k < 6; k++) {
-        if (profile[i - k].normMTF > 0.18) { sustainedDrop = false; break; }
+        if (profile[i - k].normMTF > 0.135) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
-        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 23)).filter(p => p.tvl <= opticCeiling);
+        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 21)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        // Also check if bars hit the true blackout noise floor (<= 0.065 for 4 consecutive steps = 20 TVL)
         let hitBlackout = true;
         for (let b = 0; b < 4; b++) {
-          if (profile[i - b].normMTF > 0.042) { hitBlackout = false; break; }
+          if (profile[i - b].normMTF > 0.045) { hitBlackout = false; break; }
         }
-        if (hitBlackout || maxAhead < 0.19) {
+        if (hitBlackout || maxAhead < 0.145) {
           const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
           tvl = profile[cutIdx].tvl;
           cx = profile[cutIdx].cx;
