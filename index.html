@@ -164,7 +164,7 @@ function liveScannerLoop() {
   drawLiveOverlay(res);
 
   const banner = document.getElementById('scanBanner');
-  if (res.sharpness >= 10 && res.ticks.length >= 4 && res.rulerConfidence >= 0.85) {
+  if (res.sharpness >= 16.0 && res.ticks.length >= 4 && res.rulerConfidence >= 0.85) {
     lockHistory.push({ tvl: res.cutoffTVL, frame: rawFrame, res });
     if (lockHistory.length > 3) lockHistory.shift();
     banner.style.color = '#3fb950';
@@ -282,9 +282,21 @@ function evaluateFrame(data, W, H) {
       return Math.min(dPrev, dNext) < 0.15;
     });
   }
+  // Find exact right-hand termination of the sweep bars (where interior brightness drops to black)
+  let xSweepEnd = x1000;
+  for (let x = Math.floor(W * 0.96); x > Math.floor(W * 0.55); x--) {
+    if (colBright[x] > maxB * 0.28 && colBright[x - 8] > maxB * 0.28 && colBright[x + 6] < maxB * 0.18) {
+      xSweepEnd = x;
+      break;
+    }
+  }
   if (ticks.length >= 4) {
-    const est1000 = ticks[ticks.length - 1] + pxPer100;
-    if (Math.abs(est1000 - x1000) < pxPer100 * 1.4) x1000 = Math.round(est1000);
+    // Last detected tick is either 800 TVL (+2*pxPer100) or 900 TVL (+1*pxPer100); pick whichever matches xSweepEnd!
+    const cand1 = ticks[ticks.length - 1] + pxPer100;
+    const cand2 = ticks[ticks.length - 1] + 2.0 * pxPer100;
+    x1000 = Math.round((Math.abs(cand2 - xSweepEnd) < Math.abs(cand1 - xSweepEnd)) ? cand2 : cand1);
+  } else {
+    x1000 = xSweepEnd;
   }
   const x200 = x1000 - 8.0 * pxPer100;
 
@@ -418,7 +430,7 @@ let passCounter = 0;
 document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.007", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.008", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
