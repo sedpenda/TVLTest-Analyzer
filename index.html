@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.054</title>
+<title>TVLTest Analyzer v0.055</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.054 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.055 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.054", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.055", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -176,7 +176,8 @@ function livePreviewLoop() {
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 6;
   const beamPaced = !window.lastRefTime || (nowMs - window.lastRefTime) >= 85;
-  if (res.sharpness >= 14.0 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced) {
+  const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.62);
+  if (res.sharpness >= 14.0 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
   }
@@ -368,6 +369,23 @@ function evaluateFrame(data, W, H) {
   const yMidR = (yTopCol[xSlopeR] + yBotCol[xSlopeR]) * 0.5;
   const dyDx = (yMidR - yMidL) / Math.max(40, xSlopeR - xSlopeL);
 
+  // Measure 60Hz rolling-shutter dark-band uniformity (top vs middle vs bottom brightness inside sweep box)
+  let bTop = 0, bMid = 0, bBot = 0, bCnt = 0;
+  for (let x = xSlopeL; x <= xSlopeR; x += 4) {
+    const yt = yTopCol[x] + 6, yb = Math.max(yt + 18, yBotCol[x] - 6);
+    const y1 = Math.round(yt + (yb - yt) * 0.15);
+    const y2 = Math.round(yt + (yb - yt) * 0.50);
+    const y3 = Math.round(yt + (yb - yt) * 0.85);
+    const i1 = (y1 * W + x) * 4, i2 = (y2 * W + x) * 4, i3 = (y3 * W + x) * 4;
+    bTop += 0.299 * data[i1] + 0.587 * data[i1+1] + 0.114 * data[i1+2];
+    bMid += 0.299 * data[i2] + 0.587 * data[i2+1] + 0.114 * data[i2+2];
+    bBot += 0.299 * data[i3] + 0.587 * data[i3+1] + 0.114 * data[i3+2];
+    bCnt++;
+  }
+  const minBand = Math.min(bTop, bMid, bBot) / Math.max(1, bCnt);
+  const maxBand = Math.max(bTop, bMid, bBot) / Math.max(1, bCnt);
+  const shutterUniformity = maxBand > 10 ? (minBand / maxBand) : 1.0;
+
   const colAvg = new Float32Array(W);
   for (let x = 0; x < W; x++) {
     const yt = yTopCol[x] + 6, yb = Math.max(yt + 16, yBotCol[x] - 6);
@@ -445,7 +463,7 @@ function evaluateFrame(data, W, H) {
   });
 
   const cutoff = computeCutoffFromProfile(profile, W, pxPer100);
-  return { yTopCol, yBotCol, xSweepL, colorLines, hasTrueGreen: true, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
+  return { yTopCol, yBotCol, xSweepL, shutterUniformity, colorLines, hasTrueGreen: true, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
 }
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
@@ -470,10 +488,15 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         if (profile[i - k].normMTF > 0.26) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
-        const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
-        tvl = profile[cutIdx].tvl;
-        cx = profile[cutIdx].cx;
-        return { tvl, cx };
+        // Verify the curve does NOT rebound >= 0.26 within the next 60 TVL (12 steps) before locking cutoff!
+        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 13)).filter(p => p.tvl <= opticCeiling);
+        const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
+        if (maxAhead < 0.26) {
+          const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
+          tvl = profile[cutIdx].tvl;
+          cx = profile[cutIdx].cx;
+          return { tvl, cx };
+        }
       }
     }
   }
