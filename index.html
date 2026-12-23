@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.059</title>
+<title>TVLTest Analyzer v0.060</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.059 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.060 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -91,14 +91,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 6;
+const TARGET_REFS = 5;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.059", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.060", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -152,8 +152,8 @@ function livePreviewLoop() {
   const fullHorizFit = res.xSweepL > W * 0.03 && xRight < W * 0.97;
   const chartCenter = res.xSweepL + res.pxPer100 * 4.0;
   const midY = (topY + botY) * 0.5;
-  const isVertCentered = Math.abs(midY - H * 0.5) < H * 0.15;
-  const isCentered = Math.abs(chartCenter - W * 0.5) < W * 0.14 && isVertCentered;
+  const isVertCentered = Math.abs(midY - H * 0.5) < H * 0.20;
+  const isCentered = Math.abs(chartCenter - W * 0.5) < W * 0.16 && isVertCentered;
   const goodSpan = res.pxPer100 >= 142 && (res.pxPer100 * 8.0) < W * 0.94 && fullHorizFit && fullVerticalFit;
 
   const xLProbe = Math.max(4, Math.round(res.xSweepL + res.pxPer100 * 0.8));
@@ -173,7 +173,7 @@ function livePreviewLoop() {
   const yMidRight = res.yBotCol ? (res.yTopCol[xRProbe] + res.yBotCol[xRProbe]) * 0.5 : H * 0.5;
   const rollTiltPx = Math.abs(yMidLeft - yMidRight);
   const isLevel = rollTiltPx < 14;
-  const isStraightOn = keystoneSkew < 0.06 && centerLineSkew < 0.07;
+  const isStraightOn = keystoneSkew < 0.10 && centerLineSkew < 0.11;
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 14;
@@ -496,7 +496,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
       }
       if (sustainedDrop) {
         // Verify the curve does NOT rebound >= 0.26 within the next 60 TVL (12 steps) before locking cutoff!
-        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 13)).filter(p => p.tvl <= opticCeiling);
+        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 23)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
         if (maxAhead < 0.26) {
           const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
