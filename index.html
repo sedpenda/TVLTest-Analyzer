@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.072</title>
+<title>TVLTest Analyzer v0.073</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.072 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.073 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.072", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.073", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -174,11 +174,24 @@ function setupFocusControls(vTrack) {
   }
 }
 
+window.focusResetCount = 0;
+window.passesSinceReset = 0;
+
 document.getElementById('refocusBtn').onclick = async () => {
+  window.focusResetCount = (window.focusResetCount || 0) + 1;
+  window.passesSinceReset = 0;
   stopCamera();
   document.getElementById('scanBanner').textContent = 'Resetting camera focus motor...';
   await new Promise(r => setTimeout(r, 380));
-  document.getElementById('camBtn').click();
+  await document.getElementById('camBtn').onclick();
+  setTimeout(async () => {
+    try {
+      const vTrack = stream && stream.getVideoTracks()[0];
+      if (vTrack && vTrack.applyConstraints) {
+        await vTrack.applyConstraints({ advanced: [{ focusMode: 'manual' }] });
+      }
+    } catch (e) {}
+  }, 900);
 };
 
 function livePreviewLoop() {
@@ -713,6 +726,8 @@ document.getElementById('resetAvgBtn').onclick = () => {
   window.passHistoryTVL = new Array();
   sessionPasses = {};
   passCounter = 0;
+  window.focusResetCount = 0;
+  window.passesSinceReset = 0;
   document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
   updateSessionConsensus();
   updateBeamSpotSize(0);
@@ -737,8 +752,11 @@ passCounter++;
 const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
 const curve25 = {};
 for (const p of res.profile) if (p.tvl % 25 === 0) curve25[p.tvl + 'TVL'] = Number(p.normMTF.toFixed(3));
-sessionPasses['Pass' + passCounter] = {
+if (window.focusResetCount > 0) window.passesSinceReset = (window.passesSinceReset || 0) + 1;
+  sessionPasses['Pass' + passCounter] = {
 known_tvl: known,
+    reset_focus_count: window.focusResetCount || 0,
+    passes_since_focus_reset: window.focusResetCount > 0 ? window.passesSinceReset : null,
 predicted_tvl: res.cutoffTVL,
 burst_top3_tvls: burstTVLs,
 error_tvl: known ? (res.cutoffTVL - known) : null,
