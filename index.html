@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.060</title>
+<title>TVLTest Analyzer v0.061</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.060 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.061 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -98,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.060", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.061", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -173,7 +173,7 @@ function livePreviewLoop() {
   const yMidRight = res.yBotCol ? (res.yTopCol[xRProbe] + res.yBotCol[xRProbe]) * 0.5 : H * 0.5;
   const rollTiltPx = Math.abs(yMidLeft - yMidRight);
   const isLevel = rollTiltPx < 14;
-  const isStraightOn = keystoneSkew < 0.10 && centerLineSkew < 0.11;
+  const isStraightOn = keystoneSkew < 0.09 && centerLineSkew < 0.08;
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 14;
@@ -428,8 +428,8 @@ function evaluateFrame(data, W, H) {
     // Absorbs curved-glass bar compression up to 800+ TVL while still rejecting fixed-pitch phosphor masks!
     const omega0 = (2.0 * Math.PI) / cyclePx;
     let bestMag = 0;
-    const scales = [0.92, 1.0, 1.08];
-    for (let sIdx = 0; sIdx < 3; sIdx++) {
+    const scales = [0.92, 1.0];
+    for (let sIdx = 0; sIdx < 2; sIdx++) {
       const omega = omega0 * scales[sIdx];
       let re = 0, im = 0;
       for (let dx = -halfWin; dx <= halfWin; dx++) {
@@ -495,10 +495,14 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         if (profile[i - k].normMTF > 0.26) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
-        // Verify the curve does NOT rebound >= 0.26 within the next 60 TVL (12 steps) before locking cutoff!
         const ahead = profile.slice(i + 1, Math.min(profile.length, i + 23)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        if (maxAhead < 0.26) {
+        // Also check if bars hit the true blackout noise floor (<= 0.065 for 4 consecutive steps = 20 TVL)
+        let hitBlackout = true;
+        for (let b = 0; b < 4; b++) {
+          if (profile[i - b].normMTF > 0.065) { hitBlackout = false; break; }
+        }
+        if (hitBlackout || maxAhead < 0.22) {
           const cutIdx = Math.min(profile.length - 1, lastGoodIdx + 1);
           tvl = profile[cutIdx].tvl;
           cx = profile[cutIdx].cx;
