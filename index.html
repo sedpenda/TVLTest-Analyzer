@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.070</title>
+<title>TVLTest Analyzer v0.071</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,13 +38,19 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.070 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.071 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
+    <button id="refocusBtn" style="display:none;">Reset Focus</button>
     <button id="uploadBtn">Upload Photo</button>
     <button class="primary" id="snapBtn" style="display:none;">Capture Now</button>
     <input type="file" id="fileInput" accept="image/*" style="display:none">
+  </div>
+  <div id="manualFocusBar" style="display:none;margin-bottom:10px;padding:8px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;align-items:center;gap:10px;font-size:0.82rem;">
+    <span style="color:var(--muted);font-weight:600;">Manual Focus:</span>
+    <input type="range" id="focusSlider" style="flex:1;">
+    <button id="autoFocusBtn" style="padding:4px 9px;font-size:0.76rem;">Auto</button>
   </div>
   <div class="grid">
     <div class="card">
@@ -106,7 +112,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.070", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.071", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -121,12 +127,7 @@ document.getElementById('camBtn').onclick = async () => {
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
     });
     vid.srcObject = stream; await vid.play();
-    try {
-      const vTrack = stream.getVideoTracks()[0];
-      if (vTrack && vTrack.applyConstraints) {
-        await vTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
-      }
-    } catch (e) {}
+    setupFocusControls(stream.getVideoTracks()[0]);
     mainCanvas.width = vid.videoWidth || 1920; mainCanvas.height = vid.videoHeight || 1080;
     refFrames = new Array(); window.lastRefX = 0; window.lastRefTime = 0;
     document.getElementById('camBtn').textContent = 'Stop Camera';
@@ -141,7 +142,44 @@ function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('camBtn').textContent = 'Start Camera Scan';
   document.getElementById('snapBtn').style.display = 'none';
+  document.getElementById('refocusBtn').style.display = 'none';
+  document.getElementById('manualFocusBar').style.display = 'none';
 }
+
+function setupFocusControls(vTrack) {
+  document.getElementById('refocusBtn').style.display = 'inline-block';
+  const mfBar = document.getElementById('manualFocusBar');
+  if (!vTrack || !vTrack.getCapabilities) { mfBar.style.display = 'none'; return; }
+  const caps = vTrack.getCapabilities();
+  if (caps.focusDistance && caps.focusDistance.max > caps.focusDistance.min) {
+    const sl = document.getElementById('focusSlider');
+    sl.min = caps.focusDistance.min;
+    sl.max = caps.focusDistance.max;
+    sl.step = caps.focusDistance.step || ((caps.focusDistance.max - caps.focusDistance.min) / 100);
+    const settings = vTrack.getSettings ? vTrack.getSettings() : {};
+    sl.value = settings.focusDistance || ((caps.focusDistance.min + caps.focusDistance.max) * 0.5);
+    mfBar.style.display = 'flex';
+    sl.oninput = async () => {
+      try {
+        await vTrack.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: parseFloat(sl.value) }] });
+      } catch (e) {}
+    };
+    document.getElementById('autoFocusBtn').onclick = async () => {
+      try {
+        await vTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      } catch (e) {}
+    };
+  } else {
+    mfBar.style.display = 'none';
+  }
+}
+
+document.getElementById('refocusBtn').onclick = async () => {
+  stopCamera();
+  document.getElementById('scanBanner').textContent = 'Resetting camera focus motor...';
+  await new Promise(r => setTimeout(r, 380));
+  document.getElementById('camBtn').click();
+};
 
 function livePreviewLoop() {
   if (!stream) return;
