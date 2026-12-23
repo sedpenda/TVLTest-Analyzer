@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.046</title>
+<title>TVLTest Analyzer v0.047</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.046 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.047 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -70,6 +70,14 @@
         <div class="tvl-val" id="tvlOut">- TVL</div>
         <div class="tvl-note" id="tvlSub">For best accuracy: dark room, no other screens on, camera centered straight-on</div>
       </div>
+      <div class="readout" id="avgBox" style="padding:10px 12px;border-color:#2ea043;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Multi-Pass Consensus (3–5 Recommended)</span>
+          <button id="resetAvgBtn" style="padding:3px 8px;font-size:0.74rem;border-radius:5px;">Reset</button>
+        </div>
+        <div id="avgOut" style="font-size:1.75rem;font-weight:800;color:var(--blue);margin:2px 0;">— TVL</div>
+        <div id="avgSub" style="font-size:0.78rem;color:var(--muted);">Complete 3 to 5 passes (straight-on, slight left, slight right) for best accuracy</div>
+      </div>
       <div class="qc" id="qcFocus"><b>Focus Quality:</b> Waiting for camera or photo...</div>
       <div class="qc" id="qcSignal"><b>Chart Alignment:</b> Waiting for camera or photo...</div>
       <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Sharpness Response Curve (200 to 1000 TVL)</div>
@@ -90,7 +98,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.046", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.047", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -487,6 +495,42 @@ mctx.font = 'bold ' + Math.max(12, Math.round(W * 0.011)) + 'px sans-serif';
 mctx.fillText(cl.tvl, cl.x - 12, Math.max(10, yDot - 8));
 }
 }
+function updateSessionConsensus() {
+  const arr = window.passHistoryTVL || new Array();
+  const n = arr.length;
+  const avgOut = document.getElementById('avgOut');
+  const avgSub = document.getElementById('avgSub');
+  if (!n) {
+    avgOut.textContent = '— TVL';
+    avgOut.style.color = 'var(--blue)';
+    avgSub.textContent = 'Complete 3 to 5 passes (straight-on, slight left, slight right) for best accuracy';
+    return;
+  }
+  const sorted = [...arr].sort((a, b) => a - b);
+  // Use trimmed mean (drop min & max) once >= 4 passes are collected so outliers never skew the result!
+  const trimmed = n >= 4 ? sorted.slice(1, n - 1) : sorted;
+  const consensus = Math.round(trimmed.reduce((a, b) => a + b, 0) / trimmed.length);
+  avgOut.textContent = '~' + consensus + ' TVL';
+  if (n < 3) {
+    avgOut.style.color = 'var(--blue)';
+    avgSub.textContent = n + '/3 passes recorded — take ' + (3 - n) + ' more from a slightly different angle';
+  } else if (n < 5) {
+    avgOut.style.color = 'var(--green)';
+    avgSub.textContent = 'Good Consensus (' + n + ' passes: ' + arr.join(', ') + ') — 5 passes recommended';
+  } else {
+    avgOut.style.color = 'var(--green)';
+    avgSub.textContent = 'High-Confidence Trimmed Consensus (' + n + ' passes, min/max trimmed)';
+  }
+}
+
+document.getElementById('resetAvgBtn').onclick = () => {
+  window.passHistoryTVL = new Array();
+  sessionPasses = {};
+  passCounter = 0;
+  document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
+  updateSessionConsensus();
+};
+
 function renderFinalResult(rawFrame, res, burstTVLs) {
 const W = mainCanvas.width, H = mainCanvas.height;
 mctx.putImageData(rawFrame, 0, 0);
@@ -500,6 +544,9 @@ mctx.moveTo(res.cutoffX, Math.max(0, ymCut - bndCut * 1.8));
 mctx.lineTo(res.cutoffX, Math.round(Math.min(H, ymCut + bndCut * 1.8)));
 mctx.stroke();
 passCounter++;
+  if (!window.passHistoryTVL) window.passHistoryTVL = new Array();
+  window.passHistoryTVL.push(res.cutoffTVL);
+  updateSessionConsensus();
 const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
 const curve25 = {};
 for (const p of res.profile) if (p.tvl % 25 === 0) curve25[p.tvl + 'TVL'] = Number(p.normMTF.toFixed(3));
