@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.032</title>
+<title>TVLTest Analyzer v0.033</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.032 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.033 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -90,7 +90,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.032", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.033", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -232,96 +232,87 @@ function evaluateFrame(data, W, H) {
     yBotCol[x] = bestB;
   }
 
-  // 2. Scan inside the sweep box (yTopCol..yBotCol) for thin vertical color fiducial lines
-  const colSat = new Float32Array(W), colHue = new Float32Array(W);
-  for (let x = 2; x < W - 2; x++) {
+  // 2. Find active sweep horizontal span (xSweepL..xSweepR) so room/bezel colors outside the CRT are ignored
+  let colLuma = new Float32Array(W), maxLuma = 1;
+  for (let x = 0; x < W; x++) {
     const yt = yTopCol[x] + 4, yb = Math.max(yt + 12, yBotCol[x] - 4);
-    let rSum = 0, gSum = 0, bSum = 0, satSum = 0, cnt = 0;
+    let s = 0, c = 0;
+    for (let y = yt; y <= yb; y += 3) {
+      const i = (y * W + x) * 4;
+      s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2]; c++;
+    }
+    colLuma[x] = c ? s / c : 0;
+    if (colLuma[x] > maxLuma) maxLuma = colLuma[x];
+  }
+  let xSweepL = Math.floor(W * 0.04), xSweepR = Math.floor(W * 0.96);
+  for (let x = Math.floor(W * 0.02); x < Math.floor(W * 0.45); x++) {
+    if (colLuma[x] > maxLuma * 0.28 && colLuma[x + 8] > maxLuma * 0.28) { xSweepL = x; break; }
+  }
+  for (let x = Math.floor(W * 0.98); x > Math.floor(W * 0.55); x--) {
+    if (colLuma[x] > maxLuma * 0.28 && colLuma[x - 8] > maxLuma * 0.28) { xSweepR = x; break; }
+  }
+
+  // Use 85th-percentile scanline saturation per column (immune to dark scanline gaps on sharp PVM/BVM tubes!)
+  const colSat = new Float32Array(W), colHue = new Float32Array(W);
+  for (let x = Math.max(2, xSweepL - 4); x <= Math.min(W - 3, xSweepR + 4); x++) {
+    const yt = yTopCol[x] + 4, yb = Math.max(yt + 12, yBotCol[x] - 4);
+    const sats = new Array();
+    let rSum = 0, gSum = 0, bSum = 0;
     for (let y = yt; y <= yb; y += 2) {
       const i = (y * W + x) * 4;
       const r = data[i], g = data[i+1], b = data[i+2];
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
-      if (sat > 16) { rSum += r; gSum += g; bSum += b; }
-      satSum += sat; cnt++;
+      sats.push(sat);
+      if (sat > 14) { rSum += r; gSum += g; bSum += b; }
     }
-    const avgSat = cnt ? satSum / cnt : 0;
-    colSat[x] = avgSat;
+    sats.sort((a, b) => a - b);
+    const p85 = sats.length ? sats[Math.floor(sats.length * 0.85)] : 0;
+    colSat[x] = p85;
     colHue[x] = (rSum + gSum + bSum > 0) ? rgbToHue(rSum, gSum, bSum) : -1;
   }
 
-  const colorLines = [];
-  const minSep = Math.max(25, Math.round(W * 0.055));
-  for (let x = 8; x < W - 8; x++) {
-    const bgSat = (colSat[x - 6] + colSat[x + 6]) * 0.5;
-    if (colSat[x] - bgSat > 9 && colSat[x] >= colSat[x - 1] && colSat[x] >= colSat[x + 1] && colHue[x] >= 0) {
+  const colorLines = new Array();
+  const minSep = Math.max(25, Math.round((xSweepR - xSweepL) * 0.075));
+  for (let x = Math.max(8, xSweepL - 2); x <= Math.min(W - 9, xSweepR + 2); x++) {
+    const bgSat = (colSat[x - 5] + colSat[x + 5]) * 0.5;
+    if (colSat[x] - bgSat > 12 && colSat[x] >= colSat[x - 1] && colSat[x] >= colSat[x + 1] && colHue[x] >= 0) {
       if (!colorLines.length || x - colorLines[colorLines.length - 1].x > minSep) {
-        let h = colHue[x];
-        if (h > 310) h = 0;
-        const estTVL = Math.round((200 + (Math.min(235, h) / 230) * 800) / 100) * 100;
-        colorLines.push({ x, hue: colHue[x], tvl: Math.max(200, Math.min(1000, estTVL)) });
+        colorLines.push({ x, hue: colHue[x], tvl: 600 });
       }
     }
   }
 
-  // Primary Red (200 TVL), Pure Green (600 TVL), and Pure Blue (1000 TVL) Multi-Anchor Grid Lock
-  let pxPer100 = W / 9.2, x200 = W * 0.08;
-  var hasTrueGreen = false;
+  // White-Balance-Immune Grid Lock: uses exact xSweepL..xSweepR span & periodic color line spacing (immune to 9300K PVM hue shift!)
+  const sweepSpan = Math.max(200, xSweepR - xSweepL);
+  let pxPer100 = sweepSpan / 8.0;
+  let x200 = xSweepL;
+
   if (colorLines.length >= 2) {
-    // Identify primary landmark lines: Red (<=16 or >=335 -> 200), Green (115..150 -> 600), Blue (216..245 -> 1000)
-    const landmarks = new Array();
-    for (let k = 0; k < colorLines.length; k++) {
-      const h = colorLines[k].hue;
-      if (h <= 16 || h >= 335) landmarks.push({ idx: k, x: colorLines[k].x, tvl: 200 });
-      else if (h >= 115 && h <= 150) { landmarks.push({ idx: k, x: colorLines[k].x, tvl: 600 }); hasTrueGreen = true; }
-      else if (h >= 216 && h <= 245) landmarks.push({ idx: k, x: colorLines[k].x, tvl: 1000 });
-    }
-
-    const unitDiffs = new Array();
-    // 1. Exact spacing from primary landmarks (e.g. Red 200 to Blue 1000 = 8 steps!)
-    for (let i = 0; i < landmarks.length; i++) {
-      for (let j = i + 1; j < landmarks.length; j++) {
-        const dTVL = landmarks[j].tvl - landmarks[i].tvl;
-        if (dTVL >= 400) {
-          const u = (landmarks[j].x - landmarks[i].x) / (dTVL / 100);
-          if (u > W * 0.05 && u < W * 0.22) unitDiffs.push(u);
-        }
-      }
-    }
-    // 2. Also include adjacent line hue-step diffs
+    // Measure periodic spacing between adjacent color lines (filtering out skipped gaps > 1.45 * minGap)
+    const rawGaps = new Array();
     for (let k = 1; k < colorLines.length; k++) {
-      const hPrev = colorLines[k - 1].hue > 310 ? 0 : colorLines[k - 1].hue;
-      const hCurr = colorLines[k].hue > 310 ? 0 : colorLines[k].hue;
-      const estSteps = Math.max(1, Math.round((hCurr - hPrev) / 27.5));
-      const unitPx = (colorLines[k].x - colorLines[k - 1].x) / estSteps;
-      if (unitPx > W * 0.05 && unitPx < W * 0.22) unitDiffs.push(unitPx);
+      const g = colorLines[k].x - colorLines[k - 1].x;
+      if (g > sweepSpan * 0.08 && g < sweepSpan * 0.35) rawGaps.push(g);
     }
-    if (unitDiffs.length >= 1) {
-      unitDiffs.sort((a, b) => a - b);
-      pxPer100 = unitDiffs[Math.floor(unitDiffs.length / 2)];
-    }
-
-    // Anchor to Red (200) or Green (600) or Blue (1000) landmark if present
-    let anchorX = colorLines[0].x, anchorTVL = 200;
-    if (landmarks.length >= 1) {
-      anchorX = landmarks[0].x;
-      anchorTVL = landmarks[0].tvl;
-    } else {
-      const h0 = colorLines[0].hue > 310 ? 0 : colorLines[0].hue;
-      anchorTVL = Math.max(200, Math.min(1000, Math.round((200 + (Math.min(230, h0) / 225) * 800) / 100) * 100));
+    if (rawGaps.length >= 1) {
+      rawGaps.sort((a, b) => a - b);
+      const baseGap = rawGaps[0];
+      const unitGaps = rawGaps.map(g => g / Math.max(1, Math.round(g / baseGap)));
+      unitGaps.sort((a, b) => a - b);
+      pxPer100 = unitGaps[Math.floor(unitGaps.length / 2)];
     }
 
-    const x200Votes = new Array();
+    // Snap x200 to the exact integer grid multiple closest to xSweepL (left edge of sweep = 200 TVL!)
+    const x200Cands = new Array();
     for (let k = 0; k < colorLines.length; k++) {
-      const stepOffset = Math.round((colorLines[k].x - anchorX) / pxPer100);
-      const assignedTVL = Math.max(200, Math.min(1000, anchorTVL + stepOffset * 100));
-      colorLines[k].tvl = assignedTVL;
-      x200Votes.push(colorLines[k].x - ((assignedTVL - 200) / 100) * pxPer100);
+      const stepFromLeft = Math.max(0, Math.min(8, Math.round((colorLines[k].x - xSweepL) / pxPer100)));
+      colorLines[k].tvl = 200 + stepFromLeft * 100;
+      x200Cands.push(colorLines[k].x - stepFromLeft * pxPer100);
     }
-    x200Votes.sort((a, b) => a - b);
-    x200 = x200Votes[Math.floor(x200Votes.length / 2)];
+    x200Cands.sort((a, b) => a - b);
+    x200 = x200Cands[Math.floor(x200Cands.length / 2)];
   }
 
-  // Piecewise curved-glass mapper: interpolates exact pixel x between adjacent locked color lines!
   function tvlToX(targetTVL) {
     if (colorLines.length >= 3) {
       for (let k = 0; k < colorLines.length - 1; k++) {
@@ -330,13 +321,6 @@ function evaluateFrame(data, W, H) {
           return Math.round(a.x + ((targetTVL - a.tvl) / (b.tvl - a.tvl)) * (b.x - a.x));
         }
       }
-      if (targetTVL < colorLines[0].tvl && colorLines.length >= 2) {
-        const d0 = (colorLines[1].x - colorLines[0].x) / Math.max(100, colorLines[1].tvl - colorLines[0].tvl);
-        return Math.round(colorLines[0].x - (colorLines[0].tvl - targetTVL) * d0);
-      }
-      const last = colorLines[colorLines.length - 1], prev = colorLines[colorLines.length - 2];
-      const dN = (last.x - prev.x) / Math.max(100, last.tvl - prev.tvl);
-      return Math.round(last.x + (targetTVL - last.tvl) * dN);
     }
     return Math.round(x200 + ((targetTVL - 200) / 100) * pxPer100);
   }
