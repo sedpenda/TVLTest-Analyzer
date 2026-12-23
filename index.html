@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.030</title>
+<title>TVLTest Analyzer v0.031</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.030 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.031 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -90,7 +90,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.030", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.031", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -127,26 +127,15 @@ function livePreviewLoop() {
     mainCanvas.width = vid.videoWidth; mainCanvas.height = vid.videoHeight;
   }
   const vw = vid.videoWidth || 1920, vh = vid.videoHeight || 1080;
-  mainCanvas.width = vw; mainCanvas.height = vh;
-  if (window.autoCrop2x) {
-    // 2.0x center-right sensor crop focusing on 450..1000 TVL when 1.0x optic ceiling is too low
-    const sw = Math.round(vw * 0.55), sh = Math.round(vh * 0.55);
-    const sx = Math.round(vw * 0.35), sy = Math.round((vh - sh) * 0.5);
-    mctx.drawImage(vid, sx, sy, sw, sh, 0, 0, vw, vh);
-  } else {
-    mctx.drawImage(vid, 0, 0, vw, vh);
+  if (mainCanvas.width !== vw || mainCanvas.height !== vh) {
+    mainCanvas.width = vw; mainCanvas.height = vh;
   }
+  mctx.drawImage(vid, 0, 0, vw, vh);
   const W = mainCanvas.width, H = mainCanvas.height;
   const rawFrame = mctx.getImageData(0, 0, W, H);
   const res = evaluateFrame(rawFrame.data, W, H);
 
-  // Engage Auto-2x crop automatically ONLY if needed (bars still strong at 650+ TVL and pxPer100 < 240)
-  if (!window.autoCrop2x && res.hasTrueGreen && res.pxPer100 < 240 && res.needsHighResZoom) {
-    window.autoCrop2x = true;
-    refFrames = new Array();
-  }
-
-  if (res.sharpness >= 12.5 && res.hasTrueGreen && res.colorLines.length >= 4) {
+  if (res.sharpness >= 12.5 && res.colorLines.length >= 4) {
     refFrames.push({ frame: rawFrame, res });
   }
 
@@ -274,39 +263,43 @@ function evaluateFrame(data, W, H) {
     }
   }
 
-  // Sequential Color-Grid Lock: anchor Pure Green (hue ~120 deg) as 600 TVL center and assign consecutive 100-TVL steps!
+  // Hue-Guided Color-Grid Lock: divides each pixel gap by its hue step count so skipped intermediate lines NEVER inflate pxPer100!
   let pxPer100 = W / 9.2, x200 = W * 0.08;
+  var hasTrueGreen = false;
   if (colorLines.length >= 3) {
-    const rawDiffs = new Array();
+    const unitDiffs = new Array();
     for (let k = 1; k < colorLines.length; k++) {
-      const d = colorLines[k].x - colorLines[k - 1].x;
-      if (d > W * 0.045 && d < W * 0.28) rawDiffs.push(d);
+      const hPrev = colorLines[k - 1].hue > 310 ? 0 : colorLines[k - 1].hue;
+      const hCurr = colorLines[k].hue > 310 ? 0 : colorLines[k].hue;
+      const estSteps = Math.max(1, Math.round((hCurr - hPrev) / 27.5));
+      const unitPx = (colorLines[k].x - colorLines[k - 1].x) / estSteps;
+      if (unitPx > W * 0.05 && unitPx < W * 0.22) unitDiffs.push(unitPx);
     }
-    if (rawDiffs.length >= 1) {
-      rawDiffs.sort((a, b) => a - b);
-      pxPer100 = rawDiffs[Math.floor(rawDiffs.length / 2)];
+    if (unitDiffs.length >= 1) {
+      unitDiffs.sort((a, b) => a - b);
+      pxPer100 = unitDiffs[Math.floor(unitDiffs.length / 2)];
     }
-    // Strictly require Pure Green (120..152 deg, centered at 136 deg) for 600 TVL center anchor
-    let greenIdx = -1, bestGreenErr = 999;
+
+    // Anchor to Pure Green (116..152 deg -> 600 TVL) if present, otherwise use hue-estimated anchor line
+    let anchorIdx = -1, bestGreenErr = 999;
     for (let k = 0; k < colorLines.length; k++) {
       const h = colorLines[k].hue > 310 ? 0 : colorLines[k].hue;
-      const err = Math.abs(h - 136);
-      if (err <= 16 && err < bestGreenErr) { bestGreenErr = err; greenIdx = k; }
+      const err = Math.abs(h - 134);
+      if (err <= 18 && err < bestGreenErr) { bestGreenErr = err; anchorIdx = k; }
     }
-    var hasTrueGreen = (greenIdx >= 0);
-    var gridUniformity = 0;
-    if (rawDiffs.length >= 3) {
-      let errSum = 0;
-      for (const d of rawDiffs) errSum += Math.abs(d - pxPer100) / pxPer100;
-      gridUniformity = Math.max(0, 1.0 - (errSum / rawDiffs.length) * 3.0);
+    let anchorTVL = 600;
+    if (anchorIdx >= 0) {
+      hasTrueGreen = true;
+    } else {
+      anchorIdx = Math.floor(colorLines.length / 2);
+      const hMid = colorLines[anchorIdx].hue > 310 ? 0 : colorLines[anchorIdx].hue;
+      anchorTVL = Math.max(200, Math.min(1000, Math.round((200 + (Math.min(230, hMid) / 225) * 800) / 100) * 100));
     }
-    if (greenIdx < 0) greenIdx = Math.floor(colorLines.length / 2);
 
-    // Assign consecutive 100-TVL steps outward from the 600 TVL green line
     const x200Votes = new Array();
     for (let k = 0; k < colorLines.length; k++) {
-      const stepOffset = Math.round((colorLines[k].x - colorLines[greenIdx].x) / pxPer100);
-      const assignedTVL = Math.max(200, Math.min(1000, 600 + stepOffset * 100));
+      const stepOffset = Math.round((colorLines[k].x - colorLines[anchorIdx].x) / pxPer100);
+      const assignedTVL = Math.max(200, Math.min(1000, anchorTVL + stepOffset * 100));
       colorLines[k].tvl = assignedTVL;
       x200Votes.push(colorLines[k].x - ((assignedTVL - 200) / 100) * pxPer100);
     }
