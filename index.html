@@ -39,7 +39,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Sweep Scanner</h1>
-    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v0.015 - Pre-Alpha</span>
+    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v0.016 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Auto-Lock Scanner</button>
@@ -372,17 +372,24 @@ function evaluateFrame(data, W, H) {
   const maxMidMTF = midBars.length ? Math.max(...midBars.map(p => p.normMTF)) : 0;
   const hasStrongBars = maxMidMTF >= 0.45;
 
-  // Find the LAST resolved bar peak (normMTF >= 0.32 at tvl >= 380) and pinpoint the 22% MTF drop right after it
-  let lastPeakIdx = -1;
+  // Find the resolved bar peak inside 360..550 TVL and pinpoint the FIRST sustained collapse (<= 0.24 for 3 steps) after it
+  let peakIdx = -1;
   for (let i = 0; i < validProfile.length; i++) {
-    if (validProfile[i].tvl >= 380 && validProfile[i].normMTF >= 0.32) lastPeakIdx = i;
+    if (validProfile[i].tvl >= 360 && validProfile[i].tvl <= 550 && validProfile[i].normMTF >= 0.35) {
+      peakIdx = i;
+    }
+    // Stop advancing peakIdx once the bars have collapsed for 3 consecutive steps
+    if (peakIdx >= 0 && i > peakIdx + 2 &&
+        validProfile[i].normMTF <= 0.24 && validProfile[i-1].normMTF <= 0.24 && validProfile[i-2].normMTF <= 0.24) {
+      break;
+    }
   }
 
   let cutoffTVL = validProfile.length ? validProfile[validProfile.length - 1].tvl : 1000;
   let cutoffX = validProfile.length ? validProfile[validProfile.length - 1].cx : maxValidX;
-  if (lastPeakIdx >= 0) {
-    for (let j = lastPeakIdx; j < validProfile.length - 1; j++) {
-      if (validProfile[j].normMTF <= 0.22 && validProfile[j + 1].normMTF <= 0.22) {
+  if (peakIdx >= 0) {
+    for (let j = peakIdx; j < validProfile.length - 2; j++) {
+      if (validProfile[j].normMTF <= 0.24 && validProfile[j + 1].normMTF <= 0.24 && validProfile[j + 2].normMTF <= 0.24) {
         cutoffTVL = validProfile[j].tvl;
         cutoffX = validProfile[j].cx;
         break;
@@ -422,7 +429,7 @@ document.getElementById('dlDataBtn').textContent = 'Download All Passes (0)';
 document.getElementById('dlDataBtn').onclick = () => {
   if (!sessionPasses.length) { alert('Capture or upload at least 1 scan first!'); return; }
   const payload = {
-    version: "v0.015",
+    version: "v0.016",
     total_passes: sessionPasses.length,
     passes: sessionPasses
   };
