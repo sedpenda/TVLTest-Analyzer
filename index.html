@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest MTF Analyzer — CRT Resolution Gauge</title>
+<title>TVLTest MTF Analyzer</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -11,13 +11,15 @@
   .wrap { width:100%; max-width:960px; }
   header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px; }
   h1 { font-size:1.2rem; margin:0; }
-  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tabs { display:flex; gap:8px; margin-bottom:10px; }
   .tab { flex:1; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--panel); color:var(--muted); font-weight:600; cursor:pointer; text-align:center; font-size:0.9rem; }
   .tab.active { border-color:var(--blue); color:var(--text); background:#1c2536; }
-  .actions { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .actions { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
   button { background:#21262d; color:var(--text); border:1px solid var(--border); padding:10px 14px; border-radius:8px; font-size:0.9rem; font-weight:600; cursor:pointer; }
   button.primary { background:#238636; border-color:#2ea043; flex:1; }
   button.blue { background:#1f6feb; border-color:#388bfd; flex:1; }
+  button.zbtn { padding:6px 11px; font-size:0.82rem; }
+  button.zbtn.active { border-color:var(--blue); background:#1c2536; color:var(--blue); }
   .grid { display:grid; grid-template-columns:1.3fr 1fr; gap:12px; }
   @media(max-width:780px){ .grid { grid-template-columns:1fr; } }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; }
@@ -25,7 +27,8 @@
   video, canvas#mainCanvas { width:100%; height:auto; display:block; touch-action:none; }
   video { display:none; }
   canvas#overlayCanvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:auto; touch-action:none; }
-  .meter-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; margin-top:8px; gap:8px; flex-wrap:wrap; }
+  .meter-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
   .meter { background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:8px; font-size:0.8rem; }
   .bar-bg { height:6px; background:#21262d; border-radius:3px; margin-top:5px; overflow:hidden; }
   .bar-fill { height:100%; width:0%; transition:width 0.12s, background 0.12s; }
@@ -43,16 +46,16 @@
 <div class="wrap">
   <header>
     <h1>TVLTest MTF Analyzer</h1>
-    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v2.0 • Universal MTF</span>
+    <span style="font-size:0.78rem;color:var(--blue);border:1px solid var(--border);padding:3px 9px;border-radius:99px;">v2.1 • Sharp-Frame MTF</span>
   </header>
   <div class="tabs">
     <div class="tab active" id="tabEIA">1. EIA Wedge (200–1200)</div>
     <div class="tab" id="tabSweep">2. Horizontal Sweep (200–1000)</div>
   </div>
   <div class="actions">
-    <button class="blue" id="camBtn">Open Live Camera</button>
+    <button class="blue" id="camBtn">Open Live Camera (2x)</button>
     <button id="uploadBtn">Upload Photo</button>
-    <button class="primary" id="snapBtn" style="display:none;">Capture &amp; Measure (De-Flicker)</button>
+    <button class="primary" id="snapBtn" style="display:none;">Capture Sharpest Frame</button>
     <input type="file" id="fileInput" accept="image/*" style="display:none">
   </div>
   <div class="grid">
@@ -62,9 +65,18 @@
         <canvas id="mainCanvas" width="960" height="720"></canvas>
         <canvas id="overlayCanvas" width="960" height="720"></canvas>
       </div>
+      <div class="toolbar">
+        <span style="font-size:0.8rem;color:var(--muted);">Zoom:</span>
+        <div style="display:flex;gap:6px;">
+          <button class="zbtn" data-z="1">1.0x</button>
+          <button class="zbtn active" data-z="2">2.0x</button>
+          <button class="zbtn" data-z="3">3.0x</button>
+        </div>
+        <button class="zbtn" id="autoPinBtn">Auto-Find Pins</button>
+      </div>
       <div class="meter-row">
         <div class="meter">
-          <div style="display:flex;justify-content:space-between;"><span>Phosphor Focus</span><b id="focusLbl">—</b></div>
+          <div style="display:flex;justify-content:space-between;"><span>Focus Sharpness</span><b id="focusLbl">—</b></div>
           <div class="bar-bg"><div class="bar-fill" id="focusBar"></div></div>
         </div>
         <div class="meter">
@@ -72,24 +84,25 @@
           <div class="bar-bg"><div class="bar-fill" id="expoBar"></div></div>
         </div>
       </div>
-      <p class="hint" id="guideHint">Align CRT's <b>200 TVL</b> (top) &amp; <b>1200 TVL</b> (bottom) ticks with the reticle brackets.</p>
+      <p class="hint" id="guideHint">Capture or upload a sharp photo, then drag the <b>200 TVL</b> and <b>1200 TVL</b> pins onto the wedge ticks.</p>
     </div>
     <div class="card">
       <div class="readout">
-        <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured MTF-15% Limit</div>
+        <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured CRT Resolution</div>
         <div class="tvl-val" id="tvlOut">— TVL</div>
         <div class="tvl-note" id="tvlSub">Open camera or upload a CRT photo</div>
       </div>
       <div class="qc" id="qcFocus"><b>Focus Check:</b> Waiting for image...</div>
       <div class="qc" id="qcMTF"><b>MTF Curve:</b> Waiting for image...</div>
-      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Normalized MTF Contrast Curve (15% Cutoff)</div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Normalized MTF Contrast Curve (18% Cutoff)</div>
       <canvas id="graphCanvas" width="380" height="170" style="width:100%;border-radius:6px;background:#0d1117;"></canvas>
     </div>
   </div>
 </div>
 <script>
 let mode = 'EIA', stream = null, liveTimer = null, hasImage = false, estFrac = null, dragging = null;
-let pA = { x: 0.50, y: 0.22 }, pB = { x: 0.50, y: 0.72 };
+let zoomFactor = 2.0, hwZoomActive = false;
+let pA = { x: 0.50, y: 0.20 }, pB = { x: 0.50, y: 0.78 };
 
 const vid = document.getElementById('vid');
 const mainCanvas = document.getElementById('mainCanvas');
@@ -104,17 +117,45 @@ function setMode(m) {
   document.getElementById('tabEIA').className = 'tab' + (m === 'EIA' ? ' active' : '');
   document.getElementById('tabSweep').className = 'tab' + (m === 'SWEEP' ? ' active' : '');
   if (m === 'EIA') {
-    pA = { x: 0.50, y: 0.22 }; pB = { x: 0.50, y: 0.72 };
-    document.getElementById('guideHint').innerHTML = "Align CRT's <b>200 TVL</b> (top) &amp; <b>1200 TVL</b> (bottom) ticks with the brackets (800 TVL is at the amber center line).";
+    pA = { x: 0.50, y: 0.20 }; pB = { x: 0.50, y: 0.78 };
+    document.getElementById('guideHint').innerHTML = "Drag <b>200 TVL</b> (top) &amp; <b>1200 TVL</b> (bottom) pins onto the wedge ticks.";
   } else {
     pA = { x: 0.14, y: 0.50 }; pB = { x: 0.86, y: 0.50 };
-    document.getElementById('guideHint').innerHTML = "Align CRT's <b>200 TVL</b> (left) &amp; <b>1000 TVL</b> (right) ruler ticks with the vertical brackets.";
+    document.getElementById('guideHint').innerHTML = "Drag <b>200</b> (left) &amp; <b>1000</b> (right) pins onto the Horizontal Sweep ruler ticks.";
   }
-  estFrac = null; drawReticle();
+  estFrac = null; drawPins();
   if (hasImage && !stream) analyzeMTF();
 }
 document.getElementById('tabEIA').onclick = () => setMode('EIA');
 document.getElementById('tabSweep').onclick = () => setMode('SWEEP');
+
+async function applyZoom(z) {
+  zoomFactor = z;
+  document.querySelectorAll('.zbtn[data-z]').forEach(b => b.classList.toggle('active', parseFloat(b.dataset.z) === z));
+  hwZoomActive = false;
+  if (stream) {
+    const track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.zoom) {
+      const clamped = Math.max(caps.zoom.min, Math.min(caps.zoom.max, z));
+      try {
+        await track.applyConstraints({ advanced: [{ zoom: clamped }] });
+        hwZoomActive = true;
+      } catch (e) {}
+    }
+  }
+}
+document.querySelectorAll('.zbtn[data-z]').forEach(b => {
+  b.onclick = () => applyZoom(parseFloat(b.dataset.z));
+});
+
+function drawVideoCropped() {
+  const vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720;
+  const effZ = hwZoomActive ? 1.0 : zoomFactor;
+  const sw = vw / effZ, sh = vh / effZ;
+  const sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+  mctx.drawImage(vid, sx, sy, sw, sh, 0, 0, mainCanvas.width, mainCanvas.height);
+}
 
 document.getElementById('camBtn').onclick = async () => {
   if (stream) { stopCamera(); return; }
@@ -123,46 +164,48 @@ document.getElementById('camBtn').onclick = async () => {
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
     });
     vid.srcObject = stream; await vid.play();
-    mainCanvas.width = vid.videoWidth || 1280; mainCanvas.height = vid.videoHeight || 720;
-    ovCanvas.width = mainCanvas.width; ovCanvas.height = mainCanvas.height;
+    mainCanvas.width = 1280; mainCanvas.height = 960;
+    ovCanvas.width = 1280; ovCanvas.height = 960;
+    await applyZoom(zoomFactor);
     document.getElementById('camBtn').textContent = 'Stop Camera';
     document.getElementById('snapBtn').style.display = 'inline-block';
     hasImage = true; liveLoop();
-  } catch (err) { alert('Camera requires HTTPS (GitHub Pages) or permission: ' + err.message); }
+  } catch (err) { alert('Camera access requires HTTPS or permission: ' + err.message); }
 };
 
 function stopCamera() {
   if (liveTimer) cancelAnimationFrame(liveTimer);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  document.getElementById('camBtn').textContent = 'Open Live Camera';
+  document.getElementById('camBtn').textContent = 'Open Live Camera (2x)';
   document.getElementById('snapBtn').style.display = 'none';
 }
 
 function liveLoop() {
   if (!stream) return;
-  mctx.drawImage(vid, 0, 0, mainCanvas.width, mainCanvas.height);
-  updateLiveMeters(); drawReticle();
+  drawVideoCropped();
+  updateLiveMeters(); drawPins();
   liveTimer = requestAnimationFrame(liveLoop);
 }
 
+// Grab 8 rapid frames and keep ONLY the single sharpest frame (zero motion blur!)
 document.getElementById('snapBtn').onclick = async () => {
   if (!stream) return;
   const W = mainCanvas.width, H = mainCanvas.height;
-  const acc = new Uint8ClampedArray(W * H * 4);
-  for (let f = 0; f < 5; f++) {
-    mctx.drawImage(vid, 0, 0, W, H);
-    const d = mctx.getImageData(0, 0, W, H).data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i] > acc[i]) acc[i] = d[i];
-      if (d[i+1] > acc[i+1]) acc[i+1] = d[i+1];
-      if (d[i+2] > acc[i+2]) acc[i+2] = d[i+2];
-      acc[i+3] = 255;
+  let bestData = null, bestSharpness = -1;
+  for (let f = 0; f < 8; f++) {
+    drawVideoCropped();
+    const imgData = mctx.getImageData(0, 0, W, H);
+    const q = measureCenterSharpness(imgData.data, W, H);
+    if (q.acutance > bestSharpness) {
+      bestSharpness = q.acutance;
+      bestData = imgData;
     }
-    await new Promise(r => setTimeout(r, 22));
+    await new Promise(r => setTimeout(r, 25));
   }
   stopCamera();
-  mctx.putImageData(new ImageData(acc, W, H), 0, 0);
-  hasImage = true; analyzeMTF();
+  if (bestData) mctx.putImageData(bestData, 0, 0);
+  hasImage = true;
+  autoFindPins();
 };
 
 document.getElementById('uploadBtn').onclick = () => document.getElementById('fileInput').click();
@@ -177,12 +220,52 @@ document.getElementById('fileInput').onchange = e => {
       mainCanvas.width = Math.round(img.width * sc); mainCanvas.height = Math.round(img.height * sc);
       ovCanvas.width = mainCanvas.width; ovCanvas.height = mainCanvas.height;
       mctx.drawImage(img, 0, 0, mainCanvas.width, mainCanvas.height);
-      hasImage = true; analyzeMTF();
+      hasImage = true;
+      autoFindPins();
     };
     img.src = ev.target.result;
   };
   r.readAsDataURL(f);
 };
+
+function autoFindPins() {
+  if (!hasImage) return;
+  const W = mainCanvas.width, H = mainCanvas.height;
+  const data = mctx.getImageData(0, 0, W, H).data;
+  if (mode === 'EIA') {
+    let bestX = Math.floor(W * 0.5), bestScore = -1;
+    for (let x = Math.floor(W * 0.30); x < Math.floor(W * 0.70); x += 2) {
+      let sum = 0;
+      for (let y = Math.floor(H * 0.12); y < Math.floor(H * 0.85); y += 3) {
+        const i = (y * W + x) * 4;
+        sum += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+      }
+      if (sum > bestScore) { bestScore = sum; bestX = x; }
+    }
+    const band = Math.max(12, Math.floor(W * 0.025));
+    let topY = Math.floor(H * 0.18), botY = Math.floor(H * 0.78);
+    for (let y = Math.floor(H * 0.06); y < Math.floor(H * 0.45); y++) {
+      let mn = 255, mx = 0;
+      for (let x = Math.max(0, bestX - band); x < Math.min(W, bestX + band); x++) {
+        const i = (y * W + x) * 4, l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+        if (l < mn) mn = l; if (l > mx) mx = l;
+      }
+      if (mx - mn > 65) { topY = y; break; }
+    }
+    for (let y = Math.floor(H * 0.90); y > topY + 30; y--) {
+      let mn = 255, mx = 0;
+      for (let x = Math.max(0, bestX - band); x < Math.min(W, bestX + band); x++) {
+        const i = (y * W + x) * 4, l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+        if (l < mn) mn = l; if (l > mx) mx = l;
+      }
+      if (mx - mn > 40) { botY = y; break; }
+    }
+    pA = { x: bestX / W, y: topY / H }; pB = { x: bestX / W, y: botY / H };
+  }
+  drawPins();
+  if (!stream) analyzeMTF();
+}
+document.getElementById('autoPinBtn').onclick = autoFindPins;
 
 function getNorm(e) {
   const r = ovCanvas.getBoundingClientRect();
@@ -194,21 +277,21 @@ ovCanvas.onpointerdown = e => {
   const p = getNorm(e);
   dragging = (Math.hypot(p.x - pA.x, p.y - pA.y) < Math.hypot(p.x - pB.x, p.y - pB.y)) ? 'A' : 'B';
   if (dragging === 'A') pA = p; else pB = p;
-  drawReticle(); if (hasImage && !stream) analyzeMTF();
+  drawPins(); if (hasImage && !stream) analyzeMTF();
 };
 window.onpointermove = e => {
   if (!dragging) return;
   const p = getNorm(e);
   if (dragging === 'A') pA = p; else pB = p;
-  drawReticle(); if (hasImage && !stream) analyzeMTF();
+  drawPins(); if (hasImage && !stream) analyzeMTF();
 };
 window.onpointerup = () => { dragging = null; };
-function measureQuality(data, W, H) {
-  const cx = Math.round(pA.x * W), cy = Math.round(pA.y * H);
-  const rad = Math.max(18, Math.round(Math.min(W, H) * 0.04));
+function measureCenterSharpness(data, W, H) {
+  const cx = Math.round(W * 0.5), cy = Math.round(H * 0.5);
+  const radX = Math.round(W * 0.18), radY = Math.round(H * 0.22);
   let diffSum = 0, n = 0, clip = 0;
-  for (let y = Math.max(1, cy - rad); y < Math.min(H - 1, cy + rad); y++) {
-    for (let x = Math.max(1, cx - rad); x < Math.min(W - 1, cx + rad); x++) {
+  for (let y = Math.max(1, cy - radY); y < Math.min(H - 1, cy + radY); y += 2) {
+    for (let x = Math.max(1, cx - radX); x < Math.min(W - 1, cx + radX); x += 2) {
       const i = (y * W + x) * 4, ir = (y * W + x + 1) * 4;
       const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
       if (l > 250) clip++;
@@ -221,11 +304,11 @@ function measureQuality(data, W, H) {
 
 function updateLiveMeters() {
   const W = mainCanvas.width, H = mainCanvas.height;
-  const q = measureQuality(mctx.getImageData(0, 0, W, H).data, W, H);
+  const q = measureCenterSharpness(mctx.getImageData(0, 0, W, H).data, W, H);
   const fBar = document.getElementById('focusBar');
-  fBar.style.width = Math.min(100, Math.round((q.acutance / 18) * 100)) + '%';
-  fBar.style.background = q.acutance >= 13 ? '#3fb950' : q.acutance >= 7 ? '#d29922' : '#f85149';
-  document.getElementById('focusLbl').textContent = q.acutance >= 13 ? 'SHARP' : q.acutance >= 7 ? 'SOFT' : 'BLURRY';
+  fBar.style.width = Math.min(100, Math.round((q.acutance / 16) * 100)) + '%';
+  fBar.style.background = q.acutance >= 11 ? '#3fb950' : q.acutance >= 6 ? '#d29922' : '#f85149';
+  document.getElementById('focusLbl').textContent = q.acutance >= 11 ? 'SHARP' : q.acutance >= 6 ? 'SOFT' : 'BLURRY';
   const eBar = document.getElementById('expoBar');
   eBar.style.width = Math.max(12, 100 - Math.min(100, Math.round(q.clipPct * 4))) + '%';
   eBar.style.background = q.clipPct < 12 ? '#3fb950' : '#d29922';
@@ -235,14 +318,14 @@ function updateLiveMeters() {
 function analyzeMTF() {
   const W = mainCanvas.width, H = mainCanvas.height;
   const data = mctx.getImageData(0, 0, W, H).data;
-  const q = measureQuality(data, W, H);
+  const q = measureCenterSharpness(data, W, H);
   updateLiveMeters();
 
   const qcFocus = document.getElementById('qcFocus');
-  qcFocus.className = q.acutance >= 13 ? 'qc ok' : 'qc warn';
-  qcFocus.innerHTML = q.acutance >= 13
-    ? `<b>Focus Check:</b> SHARP (${q.acutance.toFixed(1)}) — RGB phosphor mask locked.`
-    : `<b>Focus Check:</b> SOFT/BLURRY (${q.acutance.toFixed(1)}) — Tap 200 TVL bars to sharpen focus.`;
+  qcFocus.className = q.acutance >= 11 ? 'qc ok' : 'qc warn';
+  qcFocus.innerHTML = q.acutance >= 11
+    ? `<b>Focus Check:</b> SHARP (${q.acutance.toFixed(1)}) — Clean edge detail locked.`
+    : `<b>Focus Check:</b> SOFT/BLURRY (${q.acutance.toFixed(1)}) — Hold steady or tap screen to lock focus.`;
 
   const rawProfile = [];
   if (mode === 'EIA') {
@@ -295,7 +378,6 @@ function analyzeMTF() {
     }
   }
 
-  // Normalize MTF relative to the CRT's own 200-240 TVL baseline contrast (universal across all CRT types)
   const baseMod = Math.max(0.25, rawProfile.slice(0, 5).reduce((a, b) => a + b.mod, 0) / 5);
   let cutoffTVL = (mode === 'EIA') ? 1200 : 1000, found = false;
   const profile = rawProfile.map(pt => {
@@ -314,42 +396,30 @@ function analyzeMTF() {
   const qcMTF = document.getElementById('qcMTF');
   qcMTF.className = 'qc ok';
   qcMTF.innerHTML = `<b>MTF Curve:</b> Resolved clean bar modulation up to <b>~${cutoffTVL} TVL</b>.`;
-  drawReticle(); drawGraph(profile, cutoffTVL);
+  drawPins(); drawGraph(profile, cutoffTVL);
 }
 
-function drawReticle() {
+// Clean draggable pins only — zero wedge reticle clutter!
+function drawPins() {
   const W = ovCanvas.width, H = ovCanvas.height;
   octx.clearRect(0, 0, W, H);
+  if (stream) return; // Leave live camera feed 100% unobstructed while aiming!
+
   const ax = pA.x * W, ay = pA.y * H, bx = pB.x * W, by = pB.y * H;
-  if (mode === 'EIA') {
-    const topW = Math.max(28, Math.abs(by - ay) * 0.24), botW = Math.max(6, topW * (200 / 1200));
-    octx.strokeStyle = 'rgba(88, 166, 255, 0.75)'; octx.lineWidth = 2;
-    octx.beginPath(); octx.moveTo(ax - topW, ay); octx.lineTo(ax + topW, ay); octx.lineTo(bx + botW, by); octx.lineTo(bx - botW, by); octx.closePath(); octx.stroke();
-    const x800 = ax + 0.6 * (bx - ax), y800 = ay + 0.6 * (by - ay);
-    octx.strokeStyle = 'rgba(210, 153, 34, 0.9)'; octx.beginPath(); octx.moveTo(x800 - 45, y800); octx.lineTo(x800 + 45, y800); octx.stroke();
-    octx.fillStyle = '#d29922'; octx.font = 'bold 13px sans-serif'; octx.fillText('800 TVL', x800 + 50, y800 + 4);
-    if (estFrac !== null && !stream) {
-      const ex = ax + estFrac * (bx - ax), ey = ay + estFrac * (by - ay);
-      octx.strokeStyle = '#3fb950'; octx.lineWidth = 3; octx.beginPath(); octx.moveTo(ex - 70, ey); octx.lineTo(ex + 70, ey); octx.stroke();
-    }
-  } else {
-    const hBand = Math.max(24, H * 0.08);
-    octx.strokeStyle = 'rgba(88, 166, 255, 0.75)'; octx.lineWidth = 2;
-    octx.strokeRect(Math.min(ax, bx), Math.min(ay, by) - hBand, Math.abs(bx - ax), hBand * 2);
-    const x800 = ax + 0.75 * (bx - ax), y800 = ay + 0.75 * (by - ay);
-    octx.strokeStyle = 'rgba(210, 153, 34, 0.9)'; octx.beginPath(); octx.moveTo(x800, y800 - hBand - 12); octx.lineTo(x800, y800 + hBand + 12); octx.stroke();
-    octx.fillStyle = '#d29922'; octx.font = 'bold 13px sans-serif'; octx.fillText('800', x800 - 12, y800 - hBand - 16);
-    if (estFrac !== null && !stream) {
-      const ex = ax + estFrac * (bx - ax), ey = ay + estFrac * (by - ay);
-      octx.strokeStyle = '#3fb950'; octx.lineWidth = 3; octx.beginPath(); octx.moveTo(ex, ey - hBand - 18); octx.lineTo(ex, ey + hBand + 18); octx.stroke();
-    }
+  if (estFrac !== null) {
+    const ex = ax + estFrac * (bx - ax), ey = ay + estFrac * (by - ay);
+    octx.strokeStyle = '#3fb950'; octx.lineWidth = 3;
+    octx.beginPath();
+    if (mode === 'EIA') { octx.moveTo(ex - 90, ey); octx.lineTo(ex + 90, ey); }
+    else { octx.moveTo(ex, ey - 70); octx.lineTo(ex, ey + 70); }
+    octx.stroke();
   }
   for (const [pt, lbl, col] of [[pA, mode === 'EIA' ? '200 TVL' : '200', '#58a6ff'], [pB, mode === 'EIA' ? '1200 TVL' : '1000', '#f85149']]) {
     const px = pt.x * W, py = pt.y * H;
-    octx.fillStyle = col; octx.beginPath(); octx.arc(px, py, 10, 0, Math.PI * 2); octx.fill();
+    octx.fillStyle = col; octx.beginPath(); octx.arc(px, py, 11, 0, Math.PI * 2); octx.fill();
     octx.strokeStyle = '#fff'; octx.lineWidth = 2; octx.stroke();
-    octx.fillStyle = 'rgba(0,0,0,0.78)'; octx.fillRect(px + 13, py - 11, 68, 22);
-    octx.fillStyle = '#fff'; octx.font = 'bold 12px sans-serif'; octx.fillText(lbl, px + 18, py + 4);
+    octx.fillStyle = 'rgba(0,0,0,0.8)'; octx.fillRect(px + 14, py - 12, 72, 24);
+    octx.fillStyle = '#fff'; octx.font = 'bold 13px sans-serif'; octx.fillText(lbl, px + 19, py + 5);
   }
 }
 
@@ -375,8 +445,6 @@ function drawGraph(profile, cutoffTVL) {
   const cx = 26 + ((cutoffTVL - minT) / (maxT - minT)) * (W - 40);
   gctx.strokeStyle = '#3fb950'; gctx.lineWidth = 2; gctx.beginPath(); gctx.moveTo(cx, 10); gctx.lineTo(cx, H - 22); gctx.stroke();
 }
-
-drawReticle();
 </script>
 </body>
 </html>
