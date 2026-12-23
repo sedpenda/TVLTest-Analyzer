@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.029</title>
+<title>TVLTest Analyzer v0.030</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.029 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.030 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -90,7 +90,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.029", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.030", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -106,7 +106,7 @@ document.getElementById('camBtn').onclick = async () => {
     });
     vid.srcObject = stream; await vid.play();
     mainCanvas.width = vid.videoWidth || 1920; mainCanvas.height = vid.videoHeight || 1080;
-    refFrames = new Array();
+    refFrames = new Array(); window.autoCrop2x = false;
     document.getElementById('camBtn').textContent = 'Stop Camera';
     document.getElementById('snapBtn').style.display = 'inline-block';
     document.getElementById('snapBtn').textContent = 'Finish Now';
@@ -126,12 +126,27 @@ function livePreviewLoop() {
   if (vid.videoWidth && (mainCanvas.width !== vid.videoWidth || mainCanvas.height !== vid.videoHeight)) {
     mainCanvas.width = vid.videoWidth; mainCanvas.height = vid.videoHeight;
   }
+  const vw = vid.videoWidth || 1920, vh = vid.videoHeight || 1080;
+  mainCanvas.width = vw; mainCanvas.height = vh;
+  if (window.autoCrop2x) {
+    // 2.0x center-right sensor crop focusing on 450..1000 TVL when 1.0x optic ceiling is too low
+    const sw = Math.round(vw * 0.55), sh = Math.round(vh * 0.55);
+    const sx = Math.round(vw * 0.35), sy = Math.round((vh - sh) * 0.5);
+    mctx.drawImage(vid, sx, sy, sw, sh, 0, 0, vw, vh);
+  } else {
+    mctx.drawImage(vid, 0, 0, vw, vh);
+  }
   const W = mainCanvas.width, H = mainCanvas.height;
-  mctx.drawImage(vid, 0, 0, W, H);
   const rawFrame = mctx.getImageData(0, 0, W, H);
   const res = evaluateFrame(rawFrame.data, W, H);
 
-  if (res.sharpness >= 14.5 && res.hasTrueGreen && res.colorLines.length >= 4 && res.gridUniformity >= 0.82) {
+  // Engage Auto-2x crop automatically ONLY if needed (bars still strong at 650+ TVL and pxPer100 < 240)
+  if (!window.autoCrop2x && res.hasTrueGreen && res.pxPer100 < 240 && res.needsHighResZoom) {
+    window.autoCrop2x = true;
+    refFrames = new Array();
+  }
+
+  if (res.sharpness >= 12.5 && res.hasTrueGreen && res.colorLines.length >= 4) {
     refFrames.push({ frame: rawFrame, res });
   }
 
@@ -265,7 +280,7 @@ function evaluateFrame(data, W, H) {
     const rawDiffs = new Array();
     for (let k = 1; k < colorLines.length; k++) {
       const d = colorLines[k].x - colorLines[k - 1].x;
-      if (d > W * 0.05 && d < W * 0.16) rawDiffs.push(d);
+      if (d > W * 0.045 && d < W * 0.28) rawDiffs.push(d);
     }
     if (rawDiffs.length >= 1) {
       rawDiffs.sort((a, b) => a - b);
@@ -331,94 +346,121 @@ function evaluateFrame(data, W, H) {
   }
   const sharpness = n ? diffSum / (n * 3) : 0;
 
-  // 4. Column-averaged luminance inside sweep box (masking +/-6px around each color line)
+  // 4. Multi-Row Scanline Phase Coherence + Column-Averaged Bar Modulation (sees sub-eye vertical bar lock!)
+  const numStrips = 6;
+  const stripRows = new Array();
+  for (let s = 0; s < numStrips; s++) stripRows.push(new Float32Array(W));
   const colAvg = new Float32Array(W);
+
   for (let x = 0; x < W; x++) {
-    const ym = (yTopCol[x] + yBotCol[x]) >> 1;
-    const bnd = Math.max(12, (yBotCol[x] - yTopCol[x]) >> 2);
-    let s = 0, c = 0;
-    for (let y = ym - bnd; y <= ym + bnd; y++) {
-      const i = (y * W + x) * 4;
-      s += 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-      c++;
+    const yt = yTopCol[x] + 6, yb = Math.max(yt + 18, yBotCol[x] - 6);
+    const spanY = yb - yt;
+    let totalS = 0, totalC = 0;
+    for (let s = 0; s < numStrips; s++) {
+      const sy0 = Math.round(yt + (s / numStrips) * spanY);
+      const sy1 = Math.round(yt + ((s + 1) / numStrips) * spanY);
+      let ss = 0, sc = 0;
+      for (let y = sy0; y < sy1; y++) {
+        const i = (y * W + x) * 4;
+        const l = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+        ss += l; sc++; totalS += l; totalC++;
+      }
+      stripRows[s][x] = sc ? ss / sc : 0;
     }
-    colAvg[x] = c ? s / c : 0;
+    colAvg[x] = totalC ? totalS / totalC : 0;
   }
+
+  // Mask out +/-6px around each color line
   for (const cl of colorLines) {
     const xL = Math.max(0, cl.x - 6), xR = Math.min(W - 1, cl.x + 6);
     const vL = colAvg[xL], vR = colAvg[xR];
     for (let x = xL; x <= xR; x++) {
-      colAvg[x] = vL + ((vR - vL) * (x - xL)) / Math.max(1, xR - xL);
+      const t = (x - xL) / Math.max(1, xR - xL);
+      colAvg[x] = vL + (vR - vL) * t;
+      for (let s = 0; s < numStrips; s++) {
+        stripRows[s][x] = stripRows[s][xL] + (stripRows[s][xR] - stripRows[s][xL]) * t;
+      }
     }
   }
 
-  // 5. Three Sub-Eye Optical Metrics per TVL: (A) DFT Bar Tone, (B) Local AC Envelope, (C) Edge Gradient Steepness
+  // 5. Compute Frequency-Locked DFT Bar Energy AND Scanline-to-Scanline Vertical Phase Coherence across 200..1000 TVL
   const raw = new Array(), win = Math.max(10, Math.round(pxPer100 * 0.22));
   for (let tvl = 200; tvl <= 1000; tvl += 5) {
     const cx = tvlToX(tvl);
     if (cx < win + 4 || cx > W - win - 5) continue;
     const cyclePx = pxPer100 * (13.714 / tvl);
-    if (cyclePx < 2.40) continue;
+    if (cyclePx < 2.20) continue;
     const omega = (2.0 * Math.PI) / cyclePx;
 
+    // Column-averaged bar tone
     let mean = 0, cnt = 0;
     for (let dx = -win; dx <= win; dx++) { mean += colAvg[cx + dx]; cnt++; }
     mean /= Math.max(1, cnt);
-
-    let re = 0, im = 0, acSum = 0, gradSum = 0;
+    let re = 0, im = 0;
     for (let dx = -win; dx <= win; dx++) {
       const v = colAvg[cx + dx] - mean;
       re += v * Math.cos(omega * dx);
       im += v * Math.sin(omega * dx);
-      acSum += Math.abs(v);
-      gradSum += Math.abs(colAvg[cx + dx + 1] - colAvg[cx + dx - 1]);
     }
     const mDft = ((2.0 * Math.hypot(re, im)) / Math.max(1, cnt)) / Math.max(25, mean);
-    const mAc = (acSum / Math.max(1, cnt)) / Math.max(25, mean);
-    const mGrad = (gradSum / Math.max(1, cnt)) / Math.max(25, mean);
-    raw.push({ tvl, mDft, mAc, mGrad, cx });
+
+    // Scanline-to-Scanline Phase Coherence: true resolved bars stay vertically aligned across all 6 horizontal strips;
+    // moire & phosphor blur scramble phase across strips!
+    let cohRe = 0, cohIm = 0, cohMag = 0;
+    for (let s = 0; s < numStrips; s++) {
+      let sMean = 0;
+      for (let dx = -win; dx <= win; dx++) sMean += stripRows[s][cx + dx];
+      sMean /= Math.max(1, cnt);
+      let sr = 0, si = 0;
+      for (let dx = -win; dx <= win; dx++) {
+        const sv = stripRows[s][cx + dx] - sMean;
+        sr += sv * Math.cos(omega * dx);
+        si += sv * Math.sin(omega * dx);
+      }
+      const mag = Math.hypot(sr, si);
+      if (mag > 1e-3) {
+        cohRe += sr / mag;
+        cohIm += si / mag;
+        cohMag += 1;
+      }
+    }
+    const phaseCoherence = cohMag > 0 ? Math.hypot(cohRe, cohIm) / cohMag : 0;
+    // Sub-eye optical score = Bar Tone * (Phase Coherence ^ 1.5)
+    const subEyeScore = mDft * Math.pow(phaseCoherence, 1.5);
+    raw.push({ tvl, mod: subEyeScore, mDft, phaseCoherence, cx });
   }
 
-  function normMetric(arr, key) {
-    const interior = arr.filter(p => p.tvl >= 320 && p.tvl <= 460);
-    const pool = interior.length >= 4 ? interior : arr.slice(0, Math.min(12, arr.length));
-    const top = [...pool].sort((a, b) => b[key] - a[key]);
-    return Math.max(0.015, top.slice(0, 4).reduce((a, b) => a + b[key], 0) / Math.max(1, Math.min(4, top.length)));
-  }
+  const interior = raw.filter(p => p.tvl >= 310 && p.tvl <= 460);
+  const basePool = interior.length >= 4 ? interior : raw.slice(0, Math.min(12, raw.length));
+  const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
+  const baseMod = Math.max(0.015, sortedBase.slice(0, 4).reduce((a, b) => a + b.mod, 0) / Math.max(1, Math.min(4, sortedBase.length)));
 
-  const bDft = normMetric(raw, 'mDft');
-  const bAc = normMetric(raw, 'mAc');
-  const bGrad = normMetric(raw, 'mGrad');
-
-  // Use 100% Pure Frequency-Locked DFT Bar Tone (rejects broadband 600-900 TVL moire & phosphor dot noise!)
-  const fusedRaw = raw.map(p => ({
-    tvl: p.tvl,
-    cx: p.cx,
-    val: Math.min(1, p.mDft / bDft)
-  }));
-
-  const profile = fusedRaw.map((pt, idx) => {
+  const profile = raw.map((pt, idx) => {
     let s = 0, c = 0;
-    for (let k = -3; k <= 3; k++) if (fusedRaw[idx + k]) { s += fusedRaw[idx + k].val; c++; }
-    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, s / c) };
+    for (let k = -3; k <= 3; k++) if (raw[idx + k]) { s += raw[idx + k].mod; c++; }
+    return { tvl: pt.tvl, cx: pt.cx, normMTF: Math.min(1, (s / c) / baseMod) };
   });
 
+  // Check if bars are still strongly resolved near 650+ TVL (triggers Auto-2x zoom if camera is far away)
+  const hiBars = profile.filter(p => p.tvl >= 630 && p.tvl <= 700);
+  const needsHighResZoom = hiBars.length > 0 && (hiBars.reduce((a, b) => a + b.normMTF, 0) / hiBars.length) > 0.48;
+
   const cutoff = computeCutoffFromProfile(profile, W);
-  return { yTopCol, yBotCol, colorLines, hasTrueGreen: !!hasTrueGreen, gridUniformity: gridUniformity || 0, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
+  return { yTopCol, yBotCol, colorLines, hasTrueGreen: !!hasTrueGreen, needsHighResZoom, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
 }
 
 function computeCutoffFromProfile(profile, W) {
   let peakIdx = -1;
   for (let i = 0; i < profile.length; i++) {
-    if (profile[i].tvl >= 350 && profile[i].tvl <= 550 && profile[i].normMTF >= 0.38) peakIdx = i;
+    if (profile[i].tvl >= 350 && profile[i].tvl <= 880 && profile[i].normMTF >= 0.36) peakIdx = i;
     if (peakIdx >= 0 && i > peakIdx + 2 &&
-        profile[i].normMTF <= 0.28 && profile[i-1].normMTF <= 0.28 && profile[i-2].normMTF <= 0.28) break;
+        profile[i].normMTF <= 0.25 && profile[i-1].normMTF <= 0.25 && profile[i-2].normMTF <= 0.25) break;
   }
   let tvl = profile.length ? profile[profile.length - 1].tvl : 1000;
   let cx = profile.length ? profile[profile.length - 1].cx : Math.round(W * 0.8);
   if (peakIdx >= 0) {
     for (let j = peakIdx; j < profile.length - 2; j++) {
-      if (profile[j].normMTF <= 0.28 && profile[j + 1].normMTF <= 0.28 && profile[j + 2].normMTF <= 0.28) {
+      if (profile[j].normMTF <= 0.25 && profile[j + 1].normMTF <= 0.25 && profile[j + 2].normMTF <= 0.25) {
         tvl = profile[j].tvl; cx = profile[j].cx; break;
       }
     }
@@ -426,7 +468,6 @@ function computeCutoffFromProfile(profile, W) {
   return { tvl, cx };
 }
 
-// Average the 3-metric MTF curves across all sharp frames in the 8-shot burst!
 function fuseMultiFrameResults(topShots) {
   if (topShots.length >= 6) {
     const byTvl = [...topShots].sort((a, b) => a.res.cutoffTVL - b.res.cutoffTVL);
@@ -465,8 +506,8 @@ function fuseMultiFrameResults(topShots) {
 function updateMeters(sharpness, refPct) {
   const fBar = document.getElementById('focusBar');
   fBar.style.width = Math.min(100, Math.round((sharpness / 22) * 100)) + '%';
-  fBar.style.background = sharpness >= 14.5 ? '#3fb950' : sharpness >= 9 ? '#d29922' : '#f85149';
-  document.getElementById('focusLbl').textContent = sharpness >= 14.5 ? 'Sharp' : sharpness >= 9 ? 'Soft' : 'Blurry';
+  fBar.style.background = sharpness >= 12.5 ? '#3fb950' : sharpness >= 9 ? '#d29922' : '#f85149';
+  document.getElementById('focusLbl').textContent = sharpness >= 12.5 ? 'Sharp' : sharpness >= 9 ? 'Soft' : 'Blurry';
 
   const rBar = document.getElementById('rulerBar');
   rBar.style.width = Math.min(100, refPct) + '%';
