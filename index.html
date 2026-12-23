@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.031</title>
+<title>TVLTest Analyzer v0.032</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.031 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.032 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -83,14 +83,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 8;
+const TARGET_REFS = 6;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.031", total_passes: passCounter, ...sessionPasses };
+  const payload = { version: "v0.032", total_passes: passCounter, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -135,7 +135,7 @@ function livePreviewLoop() {
   const rawFrame = mctx.getImageData(0, 0, W, H);
   const res = evaluateFrame(rawFrame.data, W, H);
 
-  if (res.sharpness >= 12.5 && res.colorLines.length >= 4) {
+  if (res.sharpness >= 9.0 && res.colorLines.length >= 3) {
     refFrames.push({ frame: rawFrame, res });
   }
 
@@ -263,11 +263,31 @@ function evaluateFrame(data, W, H) {
     }
   }
 
-  // Hue-Guided Color-Grid Lock: divides each pixel gap by its hue step count so skipped intermediate lines NEVER inflate pxPer100!
+  // Primary Red (200 TVL), Pure Green (600 TVL), and Pure Blue (1000 TVL) Multi-Anchor Grid Lock
   let pxPer100 = W / 9.2, x200 = W * 0.08;
   var hasTrueGreen = false;
-  if (colorLines.length >= 3) {
+  if (colorLines.length >= 2) {
+    // Identify primary landmark lines: Red (<=16 or >=335 -> 200), Green (115..150 -> 600), Blue (216..245 -> 1000)
+    const landmarks = new Array();
+    for (let k = 0; k < colorLines.length; k++) {
+      const h = colorLines[k].hue;
+      if (h <= 16 || h >= 335) landmarks.push({ idx: k, x: colorLines[k].x, tvl: 200 });
+      else if (h >= 115 && h <= 150) { landmarks.push({ idx: k, x: colorLines[k].x, tvl: 600 }); hasTrueGreen = true; }
+      else if (h >= 216 && h <= 245) landmarks.push({ idx: k, x: colorLines[k].x, tvl: 1000 });
+    }
+
     const unitDiffs = new Array();
+    // 1. Exact spacing from primary landmarks (e.g. Red 200 to Blue 1000 = 8 steps!)
+    for (let i = 0; i < landmarks.length; i++) {
+      for (let j = i + 1; j < landmarks.length; j++) {
+        const dTVL = landmarks[j].tvl - landmarks[i].tvl;
+        if (dTVL >= 400) {
+          const u = (landmarks[j].x - landmarks[i].x) / (dTVL / 100);
+          if (u > W * 0.05 && u < W * 0.22) unitDiffs.push(u);
+        }
+      }
+    }
+    // 2. Also include adjacent line hue-step diffs
     for (let k = 1; k < colorLines.length; k++) {
       const hPrev = colorLines[k - 1].hue > 310 ? 0 : colorLines[k - 1].hue;
       const hCurr = colorLines[k].hue > 310 ? 0 : colorLines[k].hue;
@@ -280,25 +300,19 @@ function evaluateFrame(data, W, H) {
       pxPer100 = unitDiffs[Math.floor(unitDiffs.length / 2)];
     }
 
-    // Anchor to Pure Green (116..152 deg -> 600 TVL) if present, otherwise use hue-estimated anchor line
-    let anchorIdx = -1, bestGreenErr = 999;
-    for (let k = 0; k < colorLines.length; k++) {
-      const h = colorLines[k].hue > 310 ? 0 : colorLines[k].hue;
-      const err = Math.abs(h - 134);
-      if (err <= 18 && err < bestGreenErr) { bestGreenErr = err; anchorIdx = k; }
-    }
-    let anchorTVL = 600;
-    if (anchorIdx >= 0) {
-      hasTrueGreen = true;
+    // Anchor to Red (200) or Green (600) or Blue (1000) landmark if present
+    let anchorX = colorLines[0].x, anchorTVL = 200;
+    if (landmarks.length >= 1) {
+      anchorX = landmarks[0].x;
+      anchorTVL = landmarks[0].tvl;
     } else {
-      anchorIdx = Math.floor(colorLines.length / 2);
-      const hMid = colorLines[anchorIdx].hue > 310 ? 0 : colorLines[anchorIdx].hue;
-      anchorTVL = Math.max(200, Math.min(1000, Math.round((200 + (Math.min(230, hMid) / 225) * 800) / 100) * 100));
+      const h0 = colorLines[0].hue > 310 ? 0 : colorLines[0].hue;
+      anchorTVL = Math.max(200, Math.min(1000, Math.round((200 + (Math.min(230, h0) / 225) * 800) / 100) * 100));
     }
 
     const x200Votes = new Array();
     for (let k = 0; k < colorLines.length; k++) {
-      const stepOffset = Math.round((colorLines[k].x - colorLines[anchorIdx].x) / pxPer100);
+      const stepOffset = Math.round((colorLines[k].x - anchorX) / pxPer100);
       const assignedTVL = Math.max(200, Math.min(1000, anchorTVL + stepOffset * 100));
       colorLines[k].tvl = assignedTVL;
       x200Votes.push(colorLines[k].x - ((assignedTVL - 200) / 100) * pxPer100);
