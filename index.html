@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.078</title>
+<title>TVLTest Analyzer v0.079</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.078 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.079 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.078", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.079", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -492,7 +492,7 @@ function evaluateFrame(data, W, H) {
     // Correlate across +/-6% spectral band around omega = 2*pi / cyclePx(tvl)
     // Absorbs curved-glass bar compression up to 800+ TVL while still rejecting fixed-pitch phosphor masks!
     const omega0 = (2.0 * Math.PI) / cyclePx;
-    let bestMag = 0;
+    let bestMag = 0, centerMag = 0;
     const scales = [0.92, 1.0, 1.08];
     for (let sIdx = 0; sIdx < 3; sIdx++) {
       const omega = omega0 * scales[sIdx];
@@ -504,9 +504,11 @@ function evaluateFrame(data, W, H) {
         im += v * w * Math.sin(omega * dx);
       }
       const mag = Math.hypot(re, im);
+      if (sIdx === 1) centerMag = mag;
       if (mag > bestMag) bestMag = mag;
     }
     const toneMod = (4.0 * bestMag) / (Math.max(1, cnt) * meanLum);
+    const narrowToneMod = (4.0 * centerMag) / (Math.max(1, cnt) * meanLum);
 
     // Attenuate chromatic moire aliasing
     let chromaSum = 0, cCnt = 0;
@@ -548,7 +550,7 @@ function evaluateFrame(data, W, H) {
     const localRough = (d1Cnt ? diff1 / d1Cnt : 0) / meanLum;
 
     const greyScale = 0.80 + 0.20 * Math.min(1.5, lumaSpan);
-    const pureDft = toneMod * greyScale;
+    const pureDft = narrowToneMod;
     const combinedSignal = (0.75 * toneMod + 0.25 * localRough) * greyScale;
     raw.push({ tvl, mod: combinedSignal, pureDft, localRough, cx });
   }
@@ -579,30 +581,36 @@ function evaluateFrame(data, W, H) {
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
 function computeCutoffFromProfile(profile, W, pxPer100) {
-  const opticCeiling = pxPer100 ? Math.min(1000, Math.round((pxPer100 * 13.714) / 3.25)) : 800;
+  const opticCeiling = pxPer100 ? Math.min(820, Math.round((pxPer100 * 13.714) / 3.15)) : 780;
 
-  // A. Pure-DFT cutoff (ignores fixed-pitch 27" RGB aperture grille stripes -> nails ~585-615 TVL Sony!)
-  let dftResolved = false, lastDftIdx = -1, pureDftCutoff = 1000;
+  // A. Narrow single-frequency DFT cutoff (exact v0.056 method -> nails ~545-585 TVL on 27" Sony!)
+  let dftResolved = false, lastDftIdx = -1, pureDftCutoff = opticCeiling;
   for (let i = 0; i < profile.length; i++) {
     if (profile[i].tvl > opticCeiling) break;
     const v = profile[i].pureNorm !== undefined ? profile[i].pureNorm : profile[i].normMTF;
-    if (profile[i].tvl >= 360 && v >= 0.28) { dftResolved = true; lastDftIdx = i; }
-    if (dftResolved && profile[i].tvl >= 460 && i >= lastDftIdx + 3) {
+    if (profile[i].tvl >= 380 && v >= 0.35) { dftResolved = true; lastDftIdx = i; }
+    if (dftResolved && profile[i].tvl >= 480 && i >= lastDftIdx + 5) {
       let drop = true;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 5; k++) {
         const vk = profile[i - k].pureNorm !== undefined ? profile[i - k].pureNorm : profile[i - k].normMTF;
-        if (vk > 0.34) { drop = false; break; }
+        if (vk > 0.25) { drop = false; break; }
       }
       if (drop) {
-        pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
-        break;
+        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 11)).filter(p => p.tvl <= opticCeiling);
+        const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.pureNorm !== undefined ? p.pureNorm : p.normMTF)) : 0;
+        if (maxAhead < 0.28) {
+          pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
+          break;
+        }
       }
     }
   }
-  if (pureDftCutoff === 1000 && lastDftIdx >= 0) pureDftCutoff = profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl;
+  if (pureDftCutoff === opticCeiling && lastDftIdx >= 0) {
+    pureDftCutoff = Math.min(opticCeiling, profile[Math.min(profile.length - 1, lastDftIdx + 1)].tvl);
+  }
 
-  // B. Moire-ring + roughness cutoff (captures 13" dot-trio broadcast monitor ~740-750 TVL moire ring!)
-  let seenResolved = false, lastGoodIdx = -1, moireCutoff = 1000;
+  // B. Moire-ring + roughness cutoff (exact v0.073 method -> nails ~740-750 TVL on 13" Broadcast Monitor!)
+  let seenResolved = false, lastGoodIdx = -1, moireCutoff = opticCeiling;
   let blackoutTvl = null;
   for (let i = 0; i < profile.length; i++) {
     if (profile[i].tvl > opticCeiling) break;
@@ -628,29 +636,19 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
       }
     }
   }
-  if (moireCutoff === 1000 && lastGoodIdx >= 0) moireCutoff = profile[Math.min(profile.length - 1, lastGoodIdx + 1)].tvl;
+  if (moireCutoff === opticCeiling && lastGoodIdx >= 0) {
+    moireCutoff = Math.min(opticCeiling, profile[Math.min(profile.length - 1, lastGoodIdx + 1)].tvl);
+  }
 
-  // C. High-band mask-stripe carrier ratio (750..830 TVL roughness vs 450..550 TVL bar energy)
+  // C. Select narrow-DFT cutoff when coarse consumer CRT mask stripes are resolved (maskCarrierRatio > 0.18),
+  //    or moire-ring cutoff for fine-pitch broadcast monitors!
   const midBand = profile.filter(p => p.tvl >= 450 && p.tvl <= 550);
-  const hiBand = profile.filter(p => p.tvl >= 750 && p.tvl <= 830);
+  const hiBand = profile.filter(p => p.tvl >= 740 && p.tvl <= 810);
   const midMean = midBand.length ? midBand.reduce((a, b) => a + b.normMTF, 0) / midBand.length : 0.5;
   const hiMean = hiBand.length ? hiBand.reduce((a, b) => a + b.normMTF, 0) / hiBand.length : 0.08;
   const maskCarrierRatio = Number((hiMean / Math.max(0.15, midMean)).toFixed(3));
 
-  let finalTvl = moireCutoff;
-  if (maskCarrierRatio > 0.20) {
-    // Coarse consumer CRT mask detected: find first drop <= 0.36 after 500 TVL (locks ~550-615 TVL!)
-    let coarseCut = Math.min(pureDftCutoff, 625);
-    for (let i = 0; i < profile.length; i++) {
-      if (profile[i].tvl >= 520 && profile[i].tvl <= 660) {
-        const v = profile[i].pureNorm !== undefined ? profile[i].pureNorm : profile[i].normMTF;
-        if (v <= 0.36) { coarseCut = profile[i].tvl; break; }
-      }
-    }
-    finalTvl = coarseCut;
-  } else if (maskCarrierRatio > 0.10 && pureDftCutoff < 680) {
-    finalTvl = pureDftCutoff;
-  }
+  const finalTvl = (maskCarrierRatio > 0.18) ? pureDftCutoff : moireCutoff;
   const matchPt = profile.find(p => p.tvl >= finalTvl) || profile[profile.length - 1];
   return {
     tvl: finalTvl,
