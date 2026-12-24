@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.152</title>
+<title>TVLTest Analyzer v0.153</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.152 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.153 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -156,11 +156,11 @@ let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}
 const TARGET_REFS = 8;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
-const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
+const gCanvas = (document.getElementById('graphCanvas') || { style: {}, value: '', addEventListener: () => {} }), gctx = gCanvas.getContext('2d');
 
 document.getElementById('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.152", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.153", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -191,7 +191,7 @@ function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('camBtn').textContent = 'Start Camera Scan';
   document.getElementById('snapBtn').style.display = 'none';
-  ((document.getElementById('manualFocusBar') || { style: {}, value: '' }) || { style: {} }).style.display = 'none';
+  (((document.getElementById('manualFocusBar') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }) || { style: {} }).style.display = 'none';
 }
 
 function setupFocusControls(vTrack) {}
@@ -868,8 +868,8 @@ mctx.fillText(cl.tvl, cl.x - 12, Math.max(10, yDot - 8));
 function updateSessionConsensus() {
   const arr = window.passHistoryTVL || new Array();
   const n = arr.length;
-  const avgOut = document.getElementById('avgOut');
-  const avgSub = document.getElementById('avgSub');
+  const avgOut = (document.getElementById('avgOut') || { style: {}, value: '', addEventListener: () => {} });
+  const avgSub = (document.getElementById('avgSub') || { style: {}, value: '', addEventListener: () => {} });
   if (!n) {
     avgOut.textContent = '— TVL';
     avgOut.style.color = 'var(--blue)';
@@ -903,7 +903,7 @@ function updateBeamSpotSize(tvlVal) {
     return;
   }
   const pctHeight = (106.0 / tvlVal);
-  const diagIn = parseFloat((document.getElementById('diagInchInput') || { style: {}, value: '' }).value);
+  const diagIn = parseFloat(((document.getElementById('diagInchInput') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }).value);
   if (diagIn && diagIn >= 3 && diagIn <= 60) {
     const heightMm = diagIn * 25.4 * 0.60;
     const spotMm = heightMm * (1.06 / tvlVal);
@@ -915,7 +915,7 @@ function updateBeamSpotSize(tvlVal) {
   }
 }
 
-(document.getElementById('diagInchInput') || { style: {}, value: '' }).oninput = () => {
+((document.getElementById('diagInchInput') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }).oninput = () => {
   const arr = window.passHistoryTVL || new Array();
   if (!arr.length) return;
   const sorted = [...arr].sort((a, b) => a - b);
@@ -924,7 +924,7 @@ function updateBeamSpotSize(tvlVal) {
   updateBeamSpotSize(consensus);
 };
 
-document.getElementById('resetAvgBtn').onclick = () => {
+(document.getElementById('resetAvgBtn') || { style: {}, value: '', addEventListener: () => {} }).onclick = () => {
   window.passHistoryTVL = new Array();
   sessionPasses = {}; window.livePeakSharp = 26.0;
   passCounter = 0;
