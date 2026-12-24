@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.120</title>
+<title>TVLTest Analyzer v0.121</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.120 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.121 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -120,7 +120,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.120", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.121", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -625,6 +625,7 @@ function evaluateFrame(data, W, H) {
     return {
       tvl: pt.tvl,
       cx: pt.cx,
+      rawMod: Number((s / c).toFixed(4)),
       normMTF: Math.min(1, (s / c) / baseMod),
       pureNorm: Math.min(1, (sd / c) / baseDft)
     };
@@ -714,9 +715,9 @@ function fuseMultiFrameResults(topShots) {
   const mapByTVL = new Map();
   for (const s of topShots) {
     for (const pt of s.res.profile) {
-      if (!mapByTVL.has(pt.tvl)) mapByTVL.set(pt.tvl, { sumMTF: 0, sumPure: 0, sumCX: 0, n: 0 });
+      if (!mapByTVL.has(pt.tvl)) mapByTVL.set(pt.tvl, { sumMTF: 0, sumRaw: 0, sumPure: 0, sumCX: 0, n: 0 });
       const entry = mapByTVL.get(pt.tvl);
-      entry.sumMTF += pt.normMTF;
+      entry.sumMTF += pt.normMTF; entry.sumRaw += (pt.rawMod || 0);
       entry.sumPure += (pt.pureNorm !== undefined ? pt.pureNorm : pt.normMTF);
       entry.sumCX += pt.cx;
       entry.n++;
@@ -724,7 +725,7 @@ function fuseMultiFrameResults(topShots) {
   }
   const fusedProfile = new Array();
   for (const [tvl, e] of [...mapByTVL.entries()].sort((a, b) => a[0] - b[0])) {
-    fusedProfile.push({ tvl, cx: Math.round(e.sumCX / e.n), normMTF: e.sumMTF / e.n, pureNorm: e.sumPure / e.n });
+    fusedProfile.push({ tvl, cx: Math.round(e.sumCX / e.n), rawMod: Number((e.sumRaw / e.n).toFixed(4)), normMTF: e.sumMTF / e.n, pureNorm: e.sumPure / e.n });
   }
   const cutoff = computeCutoffFromProfile(profile, W, pxPer100);
   return { yTopCol, yBotCol, xSweepL, shutterUniformity, colorLines, hasTrueGreen: true, pxPer100, sharpness, cutoffTVL: cutoff.tvl, cutoffX: cutoff.cx, profile };
@@ -884,6 +885,15 @@ const known = parseInt(document.getElementById('trueTvlInput').value, 10) || nul
 const curve25 = {};
 for (const p of res.profile) if (p.tvl % 25 === 0) curve25[p.tvl + 'TVL'] = Number(p.normMTF.toFixed(3));
 if (window.focusResetCount > 0) window.passesSinceReset = (window.passesSinceReset || 0) + 1;
+  const rawSummary = {};
+  for (const pt of res.profile) {
+    if (pt.tvl % 25 === 0) {
+      rawSummary[pt.tvl + 'TVL'] = pt.rawMod !== undefined ? pt.rawMod : null;
+    }
+  }
+  const tailRaw = res.profile.filter(p => p.tvl >= 875 && p.tvl <= 950 && p.rawMod !== undefined).map(p => p.rawMod);
+  const sensorFloor = tailRaw.length ? Number((tailRaw.reduce((a, b) => a + b, 0) / tailRaw.length).toFixed(4)) : null;
+
   sessionPasses['Pass' + passCounter] = {
 known_tvl: known,
     reset_focus_count: window.focusResetCount || 0,
@@ -902,7 +912,9 @@ pxPer100: Number(res.pxPer100.toFixed(1)),
       ? Number(((parseFloat(document.getElementById('diagInchInput').value) * 25.4 * 0.60) * (1.06 / res.cutoffTVL)).toFixed(3))
       : null,
 color_lines_locked: res.colorLines,
-curve_every_25_tvl: curve25
+sensor_noise_floor: sensorFloor,
+    raw_mod_every_25_tvl: rawSummary,
+    curve_every_25_tvl: curve25
 };
 document.getElementById('dlDataBtn').textContent = 'Download All Passes (' + passCounter + ')';
 updateMeters(res.sharpness, res.colorLines.length);
