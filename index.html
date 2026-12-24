@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.124</title>
+<title>TVLTest Analyzer v0.125</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.124 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.125 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -51,11 +51,6 @@
     <span style="color:var(--muted);font-weight:600;white-space:nowrap;">Camera Focus:</span>
     <input type="range" id="preFocusSlider" min="0" max="100" value="50" disabled style="flex:1;">
     <button id="preAutoFocusBtn" disabled style="padding:4px 9px;font-size:0.76rem;">Auto</button>
-  </div>
-  <div id="manualFocusBar" style="display:none;margin-bottom:10px;padding:8px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;align-items:center;gap:10px;font-size:0.82rem;">
-    <span style="color:var(--muted);font-weight:600;">Manual Focus:</span>
-    <input type="range" id="focusSlider" style="flex:1;">
-    <button id="autoFocusBtn" style="padding:4px 9px;font-size:0.76rem;">Auto</button>
   </div>
   <div class="grid">
     <div class="card">
@@ -120,7 +115,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.124", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.125", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -615,7 +610,7 @@ function evaluateFrame(data, W, H) {
   const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
   // Use median of basePool rather than top-4 max so hyper-dot focus spikes at 325-350 TVL don't crush 600-740 TVL!
   const midBase = sortedBase[Math.floor(sortedBase.length * 0.5)] ? sortedBase[Math.floor(sortedBase.length * 0.5)].mod : 0.05;
-  const baseMod = Math.max(0.025, midBase);
+  const baseMod = Math.min(0.48, Math.max(0.025, midBase));
 
   const sortedDft = [...basePool].sort((a, b) => b.pureDft - a.pureDft);
   const baseDft = Math.max(0.02, sortedDft.slice(0, 4).reduce((a, b) => a + b.pureDft, 0) / Math.max(1, Math.min(4, sortedDft.length)));
