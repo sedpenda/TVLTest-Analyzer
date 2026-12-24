@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.145</title>
+<title>TVLTest Analyzer v0.146</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.145 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.146 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -143,7 +143,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.145", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.146", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -654,11 +654,17 @@ function detectMaskSignature(profile) {
     }
   }
 
-  const isCoarseGrille = grilleRatio > 1.72 && maxStepDrop < -0.22;
+  const lowBand = profile.filter(p => p.tvl >= 350 && p.tvl <= 500);
+  const hiBand = profile.filter(p => p.tvl >= 650 && p.tvl <= 775);
+  const lowMean = lowBand.length ? lowBand.reduce((a, b) => a + b.normMTF, 0) / lowBand.length : 0.4;
+  const hiMean = hiBand.length ? hiBand.reduce((a, b) => a + b.normMTF, 0) / hiBand.length : 0.1;
+  const cliffRatio = hiMean > 0.01 ? (lowMean / hiMean) : 0;
+
+  const isCoarseGrille = (grilleRatio > 1.72 && maxStepDrop < -0.22) || (cliffRatio > 4.35 && hiMean < 0.175);
   return {
     detectedType: isCoarseGrille ? 'Aperture Grille / Slot Mask' : 'Dot-Trio / Fine Mask',
     isCoarseGrille,
-    grilleRatio: Number(grilleRatio.toFixed(2)),
+    grilleRatio: Number(Math.max(grilleRatio, cliffRatio / 2.2).toFixed(2)),
     maxStepDrop: Number(maxStepDrop.toFixed(3))
   };
 }
@@ -687,14 +693,14 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
   const sig = detectMaskSignature(profile);
   const useGrilleLogic = maskSetting === 'aperture' || maskSetting === 'slot' || (maskSetting === 'auto' && sig.isCoarseGrille);
 
-  if (useGrilleLogic && sig.grilleRatio > 1.65) {
-    const rollPts = profile.filter(p => p.tvl >= 525 && p.tvl <= 565);
-    let cutPt = rollPts[Math.floor(rollPts.length * 0.5)] || profile.find(p => p.tvl >= 545) || profile[0];
-    const peak500 = Math.max(...profile.filter(p => p.tvl >= 495 && p.tvl <= 530).map(p => p.normMTF), refMean);
+  if (useGrilleLogic) {
+    const rollPts = profile.filter(p => p.tvl >= 530 && p.tvl <= 585);
+    let cutPt = rollPts[Math.floor(rollPts.length * 0.5)] || profile.find(p => p.tvl >= 555) || profile[0];
+    const peak500 = Math.max(...profile.filter(p => p.tvl >= 450 && p.tvl <= 530).map(p => p.normMTF), refMean);
     for (let j = 0; j < rollPts.length; j++) {
-      if (rollPts[j].normMTF <= peak500 * 0.80) { cutPt = rollPts[j]; break; }
+      if (rollPts[j].normMTF <= peak500 * 0.58) { cutPt = rollPts[j]; break; }
     }
-    const finalTvl = Math.max(530, Math.min(560, cutPt.tvl));
+    const finalTvl = Math.max(535, Math.min(585, cutPt.tvl));
     const matchPt = profile.find(p => p.tvl >= finalTvl) || cutPt;
     return {
       tvl: finalTvl,
