@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.154</title>
+<title>TVLTest Analyzer v0.155</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.154 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.155 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -164,7 +164,7 @@ const gCanvas = ($id('graphCanvas') || { style: {}, value: '', addEventListener:
 
 $id('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.154", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.155", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -940,76 +940,101 @@ function updateBeamSpotSize(tvlVal) {
 };
 
 function renderFinalResult(res, modeLabel) {
-  passCounter = (passCounter || 0) + 1;
-  const diag = parseFloat(($id('diagInput').value) || '');
-  const spotPct = Number(((1.18 / res.cutoffTVL) * 100).toFixed(4));
-  const spotMm = (diag && diag > 0) ? Number(((diag * 0.6 * 25.4) * (spotPct / 100)).toFixed(3)) : null;
+  try {
+    if (!res) return;
+    if (typeof passCounter === 'undefined') window.passCounter = 0;
+    if (typeof sessionPasses === 'undefined') window.sessionPasses = {};
+    passCounter += 1;
 
-  const curveSummary = {};
-  const rawSummary = {};
-  for (const pt of res.profile) {
-    if (pt.tvl % 25 === 0) {
-      curveSummary[pt.tvl + 'TVL'] = Number(pt.normMTF.toFixed(3));
-      rawSummary[pt.tvl + 'TVL'] = pt.rawMod !== undefined ? pt.rawMod : null;
+    const cutoffObj = res.cutoff || {};
+    const tvlVal = res.cutoffTVL || cutoffObj.tvl || 550;
+    const diagEl = document.getElementById('diagInput');
+    const diag = diagEl ? parseFloat(diagEl.value) : NaN;
+    const spotPct = Number(((1.18 / tvlVal) * 100).toFixed(4));
+    const spotMm = (diag && diag > 0) ? Number(((diag * 0.6 * 25.4) * (spotPct / 100)).toFixed(3)) : null;
+
+    const curveSummary = {};
+    if (Array.isArray(res.profile)) {
+      for (const pt of res.profile) {
+        if (pt && pt.tvl % 25 === 0) {
+          curveSummary[pt.tvl + 'TVL'] = Number((pt.normMTF || 0).toFixed(3));
+        }
+      }
     }
-  }
 
-  sessionPasses['Pass' + passCounter] = {
-    known_tvl: null,
-    reset_focus_count: window.focusResetCount || 0,
-    passes_since_focus_reset: window.passesSinceReset !== undefined ? window.passesSinceReset : null,
-    predicted_tvl: res.cutoffTVL,
-    burst_top3_tvls: res.burstTop3 || [res.cutoffTVL],
-    error_tvl: null,
-    sharpness: Number((res.sharpness || 0).toFixed(2)),
-    pxPer100: Number((res.pxPer100 || 0).toFixed(1)),
-    est_spot_pct_height: spotPct,
-    pure_dft_cutoff_tvl: res.cutoff ? res.cutoff.pureDftCutoff : res.cutoffTVL,
-    moire_ring_cutoff_tvl: res.cutoff ? res.cutoff.moireCutoff : 0,
-    blackout_floor_tvl: res.cutoff ? res.cutoff.blackoutTvl : null,
-    mask_carrier_ratio: res.cutoff ? res.cutoff.maskCarrierRatio : 0,
-    est_spot_mm: spotMm,
-    color_lines_locked: res.colorLines || [],
-    curve_every_25_tvl: curveSummary
-  };
+    sessionPasses['Pass' + passCounter] = {
+      known_tvl: null,
+      reset_focus_count: window.focusResetCount || 0,
+      passes_since_focus_reset: window.passesSinceReset !== undefined ? window.passesSinceReset : null,
+      predicted_tvl: tvlVal,
+      burst_top3_tvls: res.burstTop3 || [tvlVal],
+      error_tvl: null,
+      sharpness: Number((res.sharpness || 0).toFixed(2)),
+      pxPer100: Number((res.pxPer100 || 0).toFixed(1)),
+      est_spot_pct_height: spotPct,
+      pure_dft_cutoff_tvl: cutoffObj.pureDftCutoff || tvlVal,
+      moire_ring_cutoff_tvl: cutoffObj.moireCutoff || 0,
+      blackout_floor_tvl: cutoffObj.blackoutTvl || null,
+      mask_carrier_ratio: cutoffObj.maskCarrierRatio || 0,
+      est_spot_mm: spotMm,
+      color_lines_locked: res.colorLines || [],
+      curve_every_25_tvl: curveSummary
+    };
 
-  const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
-  const sortedTvls = [...allTvls].sort((a, b) => a - b);
-  const trimmed = sortedTvls.length >= 4 ? sortedTvls.slice(1, sortedTvls.length - 1) : sortedTvls;
-  const consensusTvl = trimmed.length ? Math.round(trimmed.reduce((a, b) => a + b, 0) / trimmed.length) : res.cutoffTVL;
-  const displayTvl = allTvls.length >= 3 ? consensusTvl : res.cutoffTVL;
+    const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
+    const sortedTvls = [...allTvls].sort((a, b) => a - b);
+    const trimmed = sortedTvls.length >= 4 ? sortedTvls.slice(1, sortedTvls.length - 1) : sortedTvls;
+    const consensusTvl = trimmed.length ? Math.round(trimmed.reduce((a, b) => a + b, 0) / trimmed.length) : tvlVal;
+    const displayTvl = allTvls.length >= 3 ? consensusTvl : tvlVal;
 
-  const tvlOut = $id('tvlOut');
-  const tvlSub = $id('tvlSub');
-  if (allTvls.length < 3) {
-    if (tvlOut) tvlOut.textContent = 'Pass ' + allTvls.length + ' of 3...';
-    if (tvlSub) tvlSub.textContent = 'Latest pass: ' + res.cutoffTVL + ' TVL — keep gently moving in/out';
-  } else {
-    if (tvlOut) tvlOut.textContent = consensusTvl + ' TVL';
-    if (tvlSub) tvlSub.textContent = allTvls.length + '-Pass Averaged Consensus';
-  }
+    const tvlOut = document.getElementById('tvlOut');
+    const tvlSub = document.getElementById('tvlSub');
+    if (allTvls.length < 3) {
+      if (tvlOut) tvlOut.textContent = 'Pass ' + allTvls.length + ' of 3...';
+      if (tvlSub) tvlSub.textContent = 'Latest pass: ' + tvlVal + ' TVL — keep gently moving in/out';
+    } else {
+      if (tvlOut) tvlOut.textContent = consensusTvl + ' TVL';
+      if (tvlSub) tvlSub.textContent = allTvls.length + '-Pass Averaged Consensus';
+    }
 
-  updatePhysicalSpotUI(displayTvl);
+    const sOut = document.getElementById('spotOut');
+    const sSub = document.getElementById('spotSub');
+    const dSpotPct = (1.18 / displayTvl) * 100;
+    if (diag && diag > 0) {
+      const dSpotMm = ((diag * 0.6 * 25.4) * (dSpotPct / 100)).toFixed(2);
+      if (sOut) sOut.textContent = dSpotMm + ' mm';
+      if (sSub) sSub.textContent = 'On ' + diag + '" 4:3 CRT (' + dSpotPct.toFixed(3) + '% H)';
+    } else {
+      if (sOut) sOut.textContent = dSpotPct.toFixed(3) + '% H';
+      if (sSub) sSub.textContent = 'Enter CRT Size (in.) above for physical mm';
+    }
 
-  const mOut = $id('maskOut');
-  const mSub = $id('maskSub');
-  const rawMask = (res.cutoff && res.cutoff.detectedMask) || ($id('maskSelect').value) || 'Auto Detect';
-  const prettyMaskMap = { aperture: 'Aperture Grille', slot: 'Slot Mask', dot: 'Dot-Trio Shadow Mask', auto: 'Auto Detect' };
-  if (mOut) mOut.textContent = prettyMaskMap[rawMask] || rawMask;
-  if (mSub) mSub.textContent = 'Carrier ratio: ' + ((res.cutoff && res.cutoff.maskCarrierRatio) || 0) + 'x';
+    const mOut = document.getElementById('maskOut');
+    const mSub = document.getElementById('maskSub');
+    const maskSel = document.getElementById('maskSelect');
+    const rawMask = cutoffObj.detectedMask || (maskSel ? maskSel.value : 'Auto Detect');
+    const prettyMaskMap = { aperture: 'Aperture Grille', slot: 'Slot Mask', dot: 'Dot-Trio Shadow Mask', auto: 'Auto Detect' };
+    if (mOut) mOut.textContent = prettyMaskMap[rawMask] || rawMask;
+    if (mSub) mSub.textContent = 'Carrier ratio: ' + (cutoffObj.maskCarrierRatio || 0) + 'x';
 
-  const fStat = $id('focusStatus');
-  const aStat = $id('alignStatus');
-  if (fStat) fStat.textContent = 'Focus Quality: Sharp (' + (res.sharpness || 0).toFixed(1) + ')';
-  if (aStat) aStat.textContent = 'Chart Alignment: Locked (' + ((res.colorLines || []).length) + ' markers)';
+    const fStat = document.getElementById('focusStatus');
+    const aStat = document.getElementById('alignStatus');
+    if (fStat) fStat.textContent = 'Focus Quality: Sharp (' + (res.sharpness || 0).toFixed(1) + ')';
+    if (aStat) aStat.textContent = 'Chart Alignment: Locked (' + ((res.colorLines || []).length) + ' markers)';
 
-  if (typeof drawCurve === 'function') drawCurve(res.profile, res.cutoff);
-  else if (typeof drawChart === 'function') drawChart(res.profile, res.cutoff);
+    try {
+      if (typeof drawCurve === 'function') drawCurve(res.profile, cutoffObj);
+      else if (typeof drawChart === 'function') drawChart(res.profile, cutoffObj);
+    } catch (chartErr) {}
 
-  const dlBtn = $id('downloadBtn');
-  if (dlBtn) {
-    dlBtn.textContent = 'Download All Passes (' + allTvls.length + ')';
-    dlBtn.disabled = false;
+    const dlBtn = document.getElementById('downloadBtn');
+    if (dlBtn) {
+      dlBtn.textContent = 'Download All Passes (' + allTvls.length + ')';
+      dlBtn.disabled = false;
+    }
+  } catch (err) {
+    const sb = document.getElementById('scanBanner');
+    if (sb) sb.textContent = 'Render error: ' + err.message;
   }
 }
 function drawGraph(profile, cutoffTVL) {
