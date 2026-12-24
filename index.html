@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.149</title>
+<title>TVLTest Analyzer v0.150</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.149 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.150 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -135,6 +135,24 @@
   </div>
 </div>
 <script>
+function updatePhysicalSpotUI(tvlVal) {
+  const sOut = document.getElementById('spotOut');
+  const sSub = document.getElementById('spotSub');
+  if (!sOut || !tvlVal || tvlVal <= 0) return;
+  const diag = parseFloat(((document.getElementById('diagInput') || {}).value) || '');
+  const spotPct = (1.18 / tvlVal) * 100;
+  if (diag && diag > 0) {
+    const heightMm = diag * 0.6 * 25.4;
+    const spotMm = (heightMm * (spotPct / 100)).toFixed(2);
+    sOut.textContent = spotMm + ' mm';
+    if (sSub) sSub.textContent = 'Physical spot diameter on ' + diag + '" 4:3 CRT (' + spotPct.toFixed(3) + '% H)';
+  } else {
+    sOut.textContent = 'Enter CRT Size';
+    if (sSub) sSub.textContent = 'Enter CRT Size (in.) above for physical mm diameter';
+  }
+}
+
+
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
 const TARGET_REFS = 8;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
@@ -143,7 +161,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.149", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.150", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -727,7 +745,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
       failStreak = 0;
     } else {
       failStreak++;
-      if (failStreak >= 3 && !(p.tvl < 775 && hiTailMean >= 0.145)) {
+      if (p.tvl >= 515 && failStreak >= 3 && !(p.tvl < 775 && hiTailMean >= 0.145)) {
         return {
           tvl: lastPassPt.tvl,
           cx: lastPassPt.cx,
@@ -1071,6 +1089,19 @@ document.getElementById('previewFocusBtn').onclick = async () => {
   }
 };
 
+
+
+const _diagEl = document.getElementById('diagInput');
+if (_diagEl) {
+  _diagEl.addEventListener('input', () => {
+    const tvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
+    if (tvls.length) {
+      const s = [...tvls].sort((a, b) => a - b);
+      const t = s.length >= 4 ? s.slice(1, s.length - 1) : s;
+      updatePhysicalSpotUI(Math.round(t.reduce((a, b) => a + b, 0) / t.length));
+    }
+  });
+}
 </script>
 </body>
 </html>
