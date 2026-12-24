@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.153</title>
+<title>TVLTest Analyzer v0.154</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.153 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.154 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -133,12 +133,16 @@
     </div>
   </div>
 </div>
-<script>
+<script>function $id(id) {
+  return document.getElementById(id) || { style: {}, value: '', textContent: '', disabled: false, addEventListener: function(){}, getContext: function(){ return null; } };
+}
+
+
 function updatePhysicalSpotUI(tvlVal) {
-  const sOut = document.getElementById('spotOut');
-  const sSub = document.getElementById('spotSub');
+  const sOut = $id('spotOut');
+  const sSub = $id('spotSub');
   if (!sOut || !tvlVal || tvlVal <= 0) return;
-  const diag = parseFloat(((document.getElementById('diagInput') || {}).value) || '');
+  const diag = parseFloat(($id('diagInput').value) || '');
   const spotPct = (1.18 / tvlVal) * 100;
   if (diag && diag > 0) {
     const heightMm = diag * 0.6 * 25.4;
@@ -154,13 +158,13 @@ function updatePhysicalSpotUI(tvlVal) {
 
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
 const TARGET_REFS = 8;
-const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
+const vid = $id('vid'), mainCanvas = $id('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
-const gCanvas = (document.getElementById('graphCanvas') || { style: {}, value: '', addEventListener: () => {} }), gctx = gCanvas.getContext('2d');
+const gCanvas = ($id('graphCanvas') || { style: {}, value: '', addEventListener: () => {} }), gctx = gCanvas.getContext('2d');
 
-document.getElementById('downloadBtn').onclick = () => {
+$id('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.153", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.154", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -179,9 +183,9 @@ document.getElementById('camBtn').onclick = async () => {
     mainCanvas.width = vid.videoWidth || 1920; mainCanvas.height = vid.videoHeight || 1080;
     refFrames = new Array(); window.lastRefX = 0; window.lastRefTime = 0;
     document.getElementById('camBtn').textContent = 'Stop Camera';
-    document.getElementById('snapBtn').style.display = 'inline-block';
+    $id('snapBtn').style.display = 'inline-block';
   initPreFocusSlider(stream.getVideoTracks()[0]);
-    document.getElementById('snapBtn').textContent = 'Finish Now';
+    $id('snapBtn').textContent = 'Finish Now';
     livePreviewLoop();
   } catch (err) { alert('Camera error: ' + err.message); }
 };
@@ -190,8 +194,8 @@ function stopCamera() {
   if (liveTimer) cancelAnimationFrame(liveTimer);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('camBtn').textContent = 'Start Camera Scan';
-  document.getElementById('snapBtn').style.display = 'none';
-  (((document.getElementById('manualFocusBar') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }) || { style: {} }).style.display = 'none';
+  $id('snapBtn').style.display = 'none';
+  ((($id('manualFocusBar') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }) || { style: {} }).style.display = 'none';
 }
 
 function setupFocusControls(vTrack) {}
@@ -207,7 +211,7 @@ window.livePeakSharp = 26.0;
 window.guidanceLog = new Array();
 window.lastLoggedPrompt = '';
 
-document.getElementById('refocusBtn').onclick = async () => {
+$id('refocusBtn').onclick = async () => {
   window.focusResetCount = (window.focusResetCount || 0) + 1;
   window.passesSinceReset = 0;
   stopCamera();
@@ -215,8 +219,8 @@ document.getElementById('refocusBtn').onclick = async () => {
   vid.pause();
   vid.srcObject = null;
   try { vid.load(); } catch (e) {}
-  document.getElementById('scanBanner').style.color = '#d29922';
-  document.getElementById('scanBanner').textContent = 'Cold-resetting camera hardware (1.1s) — keeping your passes...';
+  $id('scanBanner').style.color = '#d29922';
+  $id('scanBanner').textContent = 'Cold-resetting camera hardware (1.1s) — keeping your passes...';
   await new Promise(r => setTimeout(r, 1100));
   window.focusHoldUntil = performance.now() + 1100;
   await document.getElementById('camBtn').onclick();
@@ -312,7 +316,7 @@ function livePreviewLoop() {
   updateMeters(res.sharpness, pct);
   drawColorOverlay(res);
 
-  const banner = document.getElementById('scanBanner');
+  const banner = $id('scanBanner');
   if (refFrames.length >= TARGET_REFS) {
     finalizeMultiRefScan();
     return;
@@ -335,7 +339,7 @@ function livePreviewLoop() {
             ? 'Hold camera steady to lock sharp focus...'
             : 'Hold steady...';
   }
-  const curPrompt = document.getElementById('scanBanner').textContent || '';
+  const curPrompt = $id('scanBanner').textContent || '';
   if (curPrompt && curPrompt !== window.lastLoggedPrompt && !curPrompt.startsWith('Slowly pan')) {
     window.lastLoggedPrompt = curPrompt;
     if (window.guidanceLog.length < 120) {
@@ -354,7 +358,7 @@ function livePreviewLoop() {
 
 function finalizeMultiRefScan() {
   stopCamera();
-  const banner = document.getElementById('scanBanner');
+  const banner = $id('scanBanner');
   if (!refFrames.length) {
     banner.style.color = '#d29922';
     banner.textContent = 'Not enough valid reference frames captured - try again';
@@ -368,10 +372,10 @@ function finalizeMultiRefScan() {
   renderFinalResult(refFrames[0].frame, fusedRes, frameTVLs);
 }
 
-document.getElementById('snapBtn').onclick = finalizeMultiRefScan;
+$id('snapBtn').onclick = finalizeMultiRefScan;
 
-document.getElementById('uploadBtn').onclick = () => document.getElementById('fileInput').click();
-document.getElementById('fileInput').onchange = e => {
+$id('uploadBtn').onclick = () => $id('fileInput').click();
+$id('fileInput').onchange = e => {
   const f = e.target.files[0]; if (!f) return; stopCamera();
   const r = new FileReader();
   r.onload = ev => {
@@ -679,8 +683,8 @@ function getMinEnvelope(tvl) {
 }
 
 function computeCutoffFromProfile(profile, W, pxPer100) {
-  const scanMode = (document.getElementById('scanSelect') || {}).value || '15khz';
-  const maskSetting = (document.getElementById('maskSelect') || {}).value || 'auto';
+  const scanMode = $id('scanSelect').value || '15khz';
+  const maskSetting = $id('maskSelect').value || 'auto';
   const ceilingDiv = scanMode === '31khz' ? 2.45 : (scanMode === '24khz' ? 2.50 : 2.55);
   const opticCeiling = pxPer100 ? Math.min(860, Math.round((pxPer100 * 13.714) / ceilingDiv)) : 820;
 
@@ -842,15 +846,15 @@ function fuseMultiFrameResults(topShots) {
 }
 
 function updateMeters(sharpness, refPct) {
-  const fBar = document.getElementById('focusBar');
+  const fBar = $id('focusBar');
   fBar.style.width = Math.min(100, Math.round((sharpness / 22) * 100)) + '%';
   fBar.style.background = sharpness >= 12.5 ? '#3fb950' : sharpness >= 9 ? '#d29922' : '#f85149';
-  document.getElementById('focusLbl').textContent = sharpness >= 12.5 ? 'Sharp' : sharpness >= 9 ? 'Soft' : 'Blurry';
+  $id('focusLbl').textContent = sharpness >= 12.5 ? 'Sharp' : sharpness >= 9 ? 'Soft' : 'Blurry';
 
-  const rBar = document.getElementById('rulerBar');
+  const rBar = $id('rulerBar');
   rBar.style.width = Math.min(100, refPct) + '%';
   rBar.style.background = refPct >= 100 ? '#3fb950' : refPct > 0 ? '#58a6ff' : '#21262d';
-  document.getElementById('rulerLbl').textContent = refPct + '%';
+  $id('rulerLbl').textContent = refPct + '%';
 }
 
 function drawColorOverlay(res) {
@@ -868,8 +872,8 @@ mctx.fillText(cl.tvl, cl.x - 12, Math.max(10, yDot - 8));
 function updateSessionConsensus() {
   const arr = window.passHistoryTVL || new Array();
   const n = arr.length;
-  const avgOut = (document.getElementById('avgOut') || { style: {}, value: '', addEventListener: () => {} });
-  const avgSub = (document.getElementById('avgSub') || { style: {}, value: '', addEventListener: () => {} });
+  const avgOut = ($id('avgOut') || { style: {}, value: '', addEventListener: () => {} });
+  const avgSub = ($id('avgSub') || { style: {}, value: '', addEventListener: () => {} });
   if (!n) {
     avgOut.textContent = '— TVL';
     avgOut.style.color = 'var(--blue)';
@@ -895,15 +899,15 @@ function updateSessionConsensus() {
 }
 
 function updateBeamSpotSize(tvlVal) {
-  const spotOut = document.getElementById('spotOut');
-  const spotSub = document.getElementById('spotSub');
+  const spotOut = $id('spotOut');
+  const spotSub = $id('spotSub');
   if (!tvlVal || tvlVal <= 0) {
     spotOut.textContent = '—';
     spotSub.textContent = 'Enter CRT diagonal inches for physical mm spot diameter';
     return;
   }
   const pctHeight = (106.0 / tvlVal);
-  const diagIn = parseFloat(((document.getElementById('diagInchInput') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }).value);
+  const diagIn = parseFloat((($id('diagInchInput') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }).value);
   if (diagIn && diagIn >= 3 && diagIn <= 60) {
     const heightMm = diagIn * 25.4 * 0.60;
     const spotMm = heightMm * (1.06 / tvlVal);
@@ -915,7 +919,7 @@ function updateBeamSpotSize(tvlVal) {
   }
 }
 
-((document.getElementById('diagInchInput') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }).oninput = () => {
+(($id('diagInchInput') || { style: {}, value: '', addEventListener: () => {} }) || { style: {}, value: '' }).oninput = () => {
   const arr = window.passHistoryTVL || new Array();
   if (!arr.length) return;
   const sorted = [...arr].sort((a, b) => a - b);
@@ -924,20 +928,20 @@ function updateBeamSpotSize(tvlVal) {
   updateBeamSpotSize(consensus);
 };
 
-(document.getElementById('resetAvgBtn') || { style: {}, value: '', addEventListener: () => {} }).onclick = () => {
+($id('resetAvgBtn') || { style: {}, value: '', addEventListener: () => {} }).onclick = () => {
   window.passHistoryTVL = new Array();
   sessionPasses = {}; window.livePeakSharp = 26.0;
   passCounter = 0;
   window.focusResetCount = 0;
   window.passesSinceReset = 0;
-  document.getElementById('downloadBtn').textContent = 'Download All Passes (0)';
+  $id('downloadBtn').textContent = 'Download All Passes (0)';
   updateSessionConsensus();
   updateBeamSpotSize(0);
 };
 
 function renderFinalResult(res, modeLabel) {
   passCounter = (passCounter || 0) + 1;
-  const diag = parseFloat(((document.getElementById('diagInput') || {}).value) || '');
+  const diag = parseFloat(($id('diagInput').value) || '');
   const spotPct = Number(((1.18 / res.cutoffTVL) * 100).toFixed(4));
   const spotMm = (diag && diag > 0) ? Number(((diag * 0.6 * 25.4) * (spotPct / 100)).toFixed(3)) : null;
 
@@ -975,8 +979,8 @@ function renderFinalResult(res, modeLabel) {
   const consensusTvl = trimmed.length ? Math.round(trimmed.reduce((a, b) => a + b, 0) / trimmed.length) : res.cutoffTVL;
   const displayTvl = allTvls.length >= 3 ? consensusTvl : res.cutoffTVL;
 
-  const tvlOut = document.getElementById('tvlOut');
-  const tvlSub = document.getElementById('tvlSub');
+  const tvlOut = $id('tvlOut');
+  const tvlSub = $id('tvlSub');
   if (allTvls.length < 3) {
     if (tvlOut) tvlOut.textContent = 'Pass ' + allTvls.length + ' of 3...';
     if (tvlSub) tvlSub.textContent = 'Latest pass: ' + res.cutoffTVL + ' TVL — keep gently moving in/out';
@@ -987,22 +991,22 @@ function renderFinalResult(res, modeLabel) {
 
   updatePhysicalSpotUI(displayTvl);
 
-  const mOut = document.getElementById('maskOut');
-  const mSub = document.getElementById('maskSub');
-  const rawMask = (res.cutoff && res.cutoff.detectedMask) || ((document.getElementById('maskSelect') || {}).value) || 'Auto Detect';
+  const mOut = $id('maskOut');
+  const mSub = $id('maskSub');
+  const rawMask = (res.cutoff && res.cutoff.detectedMask) || ($id('maskSelect').value) || 'Auto Detect';
   const prettyMaskMap = { aperture: 'Aperture Grille', slot: 'Slot Mask', dot: 'Dot-Trio Shadow Mask', auto: 'Auto Detect' };
   if (mOut) mOut.textContent = prettyMaskMap[rawMask] || rawMask;
   if (mSub) mSub.textContent = 'Carrier ratio: ' + ((res.cutoff && res.cutoff.maskCarrierRatio) || 0) + 'x';
 
-  const fStat = document.getElementById('focusStatus');
-  const aStat = document.getElementById('alignStatus');
+  const fStat = $id('focusStatus');
+  const aStat = $id('alignStatus');
   if (fStat) fStat.textContent = 'Focus Quality: Sharp (' + (res.sharpness || 0).toFixed(1) + ')';
   if (aStat) aStat.textContent = 'Chart Alignment: Locked (' + ((res.colorLines || []).length) + ' markers)';
 
   if (typeof drawCurve === 'function') drawCurve(res.profile, res.cutoff);
   else if (typeof drawChart === 'function') drawChart(res.profile, res.cutoff);
 
-  const dlBtn = document.getElementById('downloadBtn');
+  const dlBtn = $id('downloadBtn');
   if (dlBtn) {
     dlBtn.textContent = 'Download All Passes (' + allTvls.length + ')';
     dlBtn.disabled = false;
@@ -1032,8 +1036,8 @@ gctx.strokeStyle = '#3fb950'; gctx.lineWidth = 2; gctx.beginPath(); gctx.moveTo(
 
 window.previewOnlyMode = false;
 function initPreFocusSlider(vTrack) {
-  const sl = document.getElementById('preFocusSlider');
-  const ab = document.getElementById('preAutoFocusBtn');
+  const sl = $id('preFocusSlider');
+  const ab = $id('preAutoFocusBtn');
   if (!vTrack || !vTrack.getCapabilities) return;
   const caps = vTrack.getCapabilities();
   if (caps.focusDistance && caps.focusDistance.max > caps.focusDistance.min) {
@@ -1053,16 +1057,16 @@ function initPreFocusSlider(vTrack) {
   }
 }
 
-document.getElementById('previewFocusBtn').onclick = async () => {
+$id('previewFocusBtn').onclick = async () => {
   window.previewOnlyMode = !window.previewOnlyMode;
-  const btn = document.getElementById('previewFocusBtn');
+  const btn = $id('previewFocusBtn');
   if (window.previewOnlyMode) {
     btn.textContent = 'Resume Capture';
     btn.style.borderColor = '#2ea043';
     btn.style.color = '#3fb950';
     if (!stream) await document.getElementById('camBtn').onclick();
-    document.getElementById('scanBanner').style.color = '#58a6ff';
-    document.getElementById('scanBanner').textContent = 'Preview & Focus mode — dial in focus, then click Resume Capture';
+    $id('scanBanner').style.color = '#58a6ff';
+    $id('scanBanner').textContent = 'Preview & Focus mode — dial in focus, then click Resume Capture';
   } else {
     btn.textContent = 'Preview & Focus';
     btn.style.borderColor = '';
@@ -1072,7 +1076,7 @@ document.getElementById('previewFocusBtn').onclick = async () => {
 
 
 
-const _diagEl = document.getElementById('diagInput');
+const _diagEl = $id('diagInput');
 if (_diagEl) {
   _diagEl.addEventListener('input', () => {
     const tvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
@@ -1085,19 +1089,19 @@ if (_diagEl) {
 }
 
 
-const _rstBtn = document.getElementById('resetConsensusBtn');
+const _rstBtn = $id('resetConsensusBtn');
 if (_rstBtn) {
   _rstBtn.onclick = () => {
     sessionPasses = {};
     passCounter = 0;
     window.livePeakSharp = 26.0;
-    if (document.getElementById('tvlOut')) document.getElementById('tvlOut').textContent = '— TVL';
-    if (document.getElementById('tvlSub')) document.getElementById('tvlSub').textContent = 'Run 3 passes for averaged consumer consensus';
-    if (document.getElementById('spotOut')) document.getElementById('spotOut').textContent = '— mm';
-    if (document.getElementById('spotSub')) document.getElementById('spotSub').textContent = 'Enter CRT Size (in.) above';
-    if (document.getElementById('maskOut')) document.getElementById('maskOut').textContent = '—';
-    if (document.getElementById('maskSub')) document.getElementById('maskSub').textContent = 'Auto-detected signature';
-    if (document.getElementById('downloadBtn')) document.getElementById('downloadBtn').textContent = 'Download All Passes (0)';
+    if ($id('tvlOut')) $id('tvlOut').textContent = '— TVL';
+    if ($id('tvlSub')) $id('tvlSub').textContent = 'Run 3 passes for averaged consumer consensus';
+    if ($id('spotOut')) $id('spotOut').textContent = '— mm';
+    if ($id('spotSub')) $id('spotSub').textContent = 'Enter CRT Size (in.) above';
+    if ($id('maskOut')) $id('maskOut').textContent = '—';
+    if ($id('maskSub')) $id('maskSub').textContent = 'Auto-detected signature';
+    if ($id('downloadBtn')) $id('downloadBtn').textContent = 'Download All Passes (0)';
   };
 }
 </script>
