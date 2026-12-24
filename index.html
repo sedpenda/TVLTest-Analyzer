@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.125</title>
+<title>TVLTest Analyzer v0.126</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.125 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.126 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -115,7 +115,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.125", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.126", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -610,7 +610,7 @@ function evaluateFrame(data, W, H) {
   const sortedBase = [...basePool].sort((a, b) => b.mod - a.mod);
   // Use median of basePool rather than top-4 max so hyper-dot focus spikes at 325-350 TVL don't crush 600-740 TVL!
   const midBase = sortedBase[Math.floor(sortedBase.length * 0.5)] ? sortedBase[Math.floor(sortedBase.length * 0.5)].mod : 0.05;
-  const baseMod = Math.min(0.48, Math.max(0.025, midBase));
+  const baseMod = Math.min(0.42, Math.max(0.025, midBase));
 
   const sortedDft = [...basePool].sort((a, b) => b.pureDft - a.pureDft);
   const baseDft = Math.max(0.02, sortedDft.slice(0, 4).reduce((a, b) => a + b.pureDft, 0) / Math.max(1, Math.min(4, sortedDft.length)));
@@ -635,10 +635,52 @@ function evaluateFrame(data, W, H) {
 function computeCutoffFromProfile(profile, W, pxPer100) {
   const opticCeiling = pxPer100 ? Math.min(860, Math.round((pxPer100 * 13.714) / 2.55)) : 820;
 
+  // Band 1: Self-calibrated high-frequency sensor noise floor (875..950 TVL)
+  const floorPts = profile.filter(p => p.tvl >= 875 && p.tvl <= 950);
+  const noiseFloor = floorPts.length
+    ? floorPts.reduce((a, b) => a + b.normMTF, 0) / floorPts.length
+    : 0.06;
+
+  // Band 2: Reference bar plateau (350..450 TVL) & Aperture-Grille beat zone (610..635 TVL)
+  const refPts = profile.filter(p => p.tvl >= 350 && p.tvl <= 450);
+  const refMean = refPts.length
+    ? refPts.reduce((a, b) => a + b.normMTF, 0) / refPts.length
+    : 0.30;
+
+  const grillePts = profile.filter(p => p.tvl >= 610 && p.tvl <= 635);
+  const grillePeak = grillePts.length ? Math.max(...grillePts.map(p => p.normMTF)) : 0;
+  const grilleRatio = refMean > 0.06 ? (grillePeak / refMean) : 0;
+
+  // Band 3: Integrated MTF area (450..760 TVL)
   const areaPts = profile.filter(p => p.tvl >= 450 && p.tvl <= 760);
   const integratedArea = areaPts.length
     ? Number((areaPts.reduce((a, b) => a + b.normMTF, 0) / areaPts.length).toFixed(3))
     : 0;
+
+  // Coarse consumer aperture-grille signature: 625 TVL beat spikes > 1.80x above the 350..450 TVL bar plateau
+  // (Sony KV-27V42 = ~3.5x vs Olympus OEV141 = ~1.1x) -> locks onto the 525..555 TVL pre-alias roll-off!
+  if (grilleRatio > 1.80) {
+    const rollPts = profile.filter(p => p.tvl >= 525 && p.tvl <= 565);
+    let cutPt = rollPts[Math.floor(rollPts.length * 0.5)] || profile.find(p => p.tvl >= 545) || profile[0];
+    const peak500 = Math.max(...profile.filter(p => p.tvl >= 495 && p.tvl <= 530).map(p => p.normMTF), refMean);
+    for (let j = 0; j < rollPts.length; j++) {
+      if (rollPts[j].normMTF <= peak500 * 0.80) { cutPt = rollPts[j]; break; }
+    }
+    const finalTvl = Math.max(530, Math.min(560, cutPt.tvl));
+    const matchPt = profile.find(p => p.tvl >= finalTvl) || cutPt;
+    return {
+      tvl: finalTvl,
+      cx: matchPt.cx,
+      pureDftCutoff: finalTvl,
+      moireCutoff: integratedArea,
+      blackoutTvl: finalTvl,
+      maskCarrierRatio: Number(grilleRatio.toFixed(2))
+    };
+  }
+
+  // Adaptive SNR cutoff: resolved bars stay meaningfully above the capture's own 875..950 TVL noise floor
+  const activeThresh = Math.max(0.115, noiseFloor * 1.95);
+  const dropThresh = Math.max(0.095, noiseFloor * 1.55);
 
   let seenResolved = false;
   let lastGoodIdx = -1;
@@ -646,26 +688,26 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
 
   for (let i = 0; i < profile.length; i++) {
     if (profile[i].tvl > opticCeiling) break;
-    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= 0.135) {
+    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= dropThresh) {
       blackoutTvl = profile[i].tvl;
     }
-    if (profile[i].tvl >= 280 && profile[i].normMTF >= 0.20) {
+    if (profile[i].tvl >= 280 && profile[i].normMTF >= Math.max(0.18, activeThresh)) {
       seenResolved = true;
       lastGoodIdx = i;
     }
-    if (seenResolved && profile[i].tvl >= 480 && profile[i].normMTF >= 0.185) {
+    if (seenResolved && profile[i].tvl >= 480 && profile[i].normMTF >= activeThresh) {
       lastGoodIdx = i;
     }
 
-    if (seenResolved && profile[i].tvl >= 500 && i >= lastGoodIdx + 3) {
+    if (seenResolved && profile[i].tvl >= 520 && i >= lastGoodIdx + 3) {
       let sustainedDrop = true;
       for (let k = 0; k < 3; k++) {
-        if (profile[i - k].normMTF > 0.155) { sustainedDrop = false; break; }
+        if (profile[i - k].normMTF > dropThresh) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
         const ahead = profile.slice(i + 1, Math.min(profile.length, i + 17)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        if (maxAhead < 0.205) {
+        if (maxAhead < activeThresh * 1.12) {
           const cutPt = profile[Math.min(profile.length - 1, lastGoodIdx + 1)];
           return {
             tvl: cutPt.tvl,
@@ -673,7 +715,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
             pureDftCutoff: cutPt.tvl,
             moireCutoff: integratedArea,
             blackoutTvl,
-            maskCarrierRatio: 0
+            maskCarrierRatio: Number(grilleRatio.toFixed(2))
           };
         }
       }
@@ -690,7 +732,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
     pureDftCutoff: fallbackPt.tvl,
     moireCutoff: integratedArea,
     blackoutTvl,
-    maskCarrierRatio: 0
+    maskCarrierRatio: Number(grilleRatio.toFixed(2))
   };
 }
 
