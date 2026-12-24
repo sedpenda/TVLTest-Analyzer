@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.132</title>
+<title>TVLTest Analyzer v0.133</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.132 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.133 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -115,7 +115,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.132", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.133", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -158,6 +158,7 @@ window.focusHoldUntil = 0;
 window.focusDropEvents = new Array();
 window.blurStartMs = 0;
 window.blurMinSharp = 999;
+window.livePeakSharp = 26.0;
 window.guidanceLog = new Array();
 window.lastLoggedPrompt = '';
 
@@ -231,7 +232,7 @@ function livePreviewLoop() {
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 28;
-  if (res.sharpness < 25.5) {
+  if (res.sharpness < minReqSharp) {
     if (!window.blurStartMs) { window.blurStartMs = nowMs; window.blurMinSharp = res.sharpness; }
     else {
       if (res.sharpness < window.blurMinSharp) window.blurMinSharp = res.sharpness;
@@ -252,7 +253,10 @@ function livePreviewLoop() {
   }
   const beamPaced = (!window.lastRefTime || (nowMs - window.lastRefTime) >= 110) && nowMs >= (window.focusHoldUntil || 0);
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
-  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= 25.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
+  if (res.sharpness > (window.livePeakSharp || 26.0)) window.livePeakSharp = res.sharpness;
+  else window.livePeakSharp = Math.max(25.5, (window.livePeakSharp || 26.0) * 0.9985);
+  const minReqSharp = Math.max(25.5, (window.livePeakSharp || 26.0) * 0.84);
+  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= minReqSharp && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
   if (frameAccepted) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
@@ -680,9 +684,11 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         if (profile[i - k].normMTF > dropThresh) { sustainedDrop = false; break; }
       }
       if (sustainedDrop) {
-        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 17)).filter(p => p.tvl <= opticCeiling);
+        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 28)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        if (maxAhead < activeThresh * 1.12) {
+        const hiTail = profile.filter(p => p.tvl >= 725 && p.tvl <= Math.min(835, opticCeiling));
+        const hiTailMax = hiTail.length ? Math.max(...hiTail.map(p => p.normMTF)) : 0;
+        if (maxAhead < activeThresh * 1.12 && !(profile[i].tvl < 680 && hiTailMax > Math.max(0.145, noiseFloor * 1.75))) {
           const cutPt = profile[Math.min(profile.length - 1, lastGoodIdx + 1)];
           return {
             tvl: cutPt.tvl,
@@ -868,7 +874,7 @@ document.getElementById('diagInchInput').oninput = () => {
 
 document.getElementById('resetAvgBtn').onclick = () => {
   window.passHistoryTVL = new Array();
-  sessionPasses = {};
+  sessionPasses = {}; window.livePeakSharp = 26.0;
   passCounter = 0;
   window.focusResetCount = 0;
   window.passesSinceReset = 0;
