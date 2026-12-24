@@ -113,7 +113,7 @@
       <div class="readout" id="spotBox" style="padding:10px 12px;border-color:#283141;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Est. Electron Beam Spot Size</span>
-          <input type="number" id="diagInchInput" placeholder="CRT in. (e.g. 13)" style="width:118px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:3px 7px;border-radius:5px;font-size:0.75rem;">
+          
         </div>
         <div id="spotOut" style="font-size:1.45rem;font-weight:800;color:var(--blue);margin:2px 0;">—</div>
         <div id="spotSub" style="font-size:0.76rem;color:var(--muted);">Enter CRT diagonal inches for physical mm spot diameter</div>
@@ -639,34 +639,26 @@ function evaluateFrame(data, W, H) {
 }
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
-function detectMaskSignature(profile) {
-  const refPts = profile.filter(p => p.tvl >= 325 && p.tvl <= 450);
-  const refMean = refPts.length ? refPts.reduce((a, b) => a + b.normMTF, 0) / refPts.length : 0.30;
-  const grillePts = profile.filter(p => p.tvl >= 565 && p.tvl <= 625);
-  const grillePeak = grillePts.length ? Math.max(...grillePts.map(p => p.normMTF)) : 0;
-  const grilleRatio = refMean > 0.06 ? (grillePeak / refMean) : 0;
 
-  let maxStepDrop = 0;
-  for (let i = 5; i < profile.length; i++) {
-    if (profile[i].tvl >= 580 && profile[i].tvl <= 665) {
-      const drop = profile[i].normMTF - profile[i - 5].normMTF;
-      if (drop < maxStepDrop) maxStepDrop = drop;
+
+const MIN_RES_ENVELOPE = [
+  [350, 0.210], [450, 0.210], [500, 0.240], [550, 0.255],
+  [600, 0.255], [625, 0.245], [650, 0.230], [675, 0.210],
+  [700, 0.195], [725, 0.175], [750, 0.155], [775, 0.140],
+  [800, 0.140], [825, 0.130], [850, 0.145], [900, 0.155]
+];
+
+function getMinEnvelope(tvl) {
+  if (tvl <= MIN_RES_ENVELOPE[0][0]) return MIN_RES_ENVELOPE[0][1];
+  if (tvl >= MIN_RES_ENVELOPE[MIN_RES_ENVELOPE.length - 1][0]) return MIN_RES_ENVELOPE[MIN_RES_ENVELOPE.length - 1][1];
+  for (let i = 0; i < MIN_RES_ENVELOPE.length - 1; i++) {
+    const [t0, v0] = MIN_RES_ENVELOPE[i];
+    const [t1, v1] = MIN_RES_ENVELOPE[i + 1];
+    if (t0 <= tvl && tvl <= t1) {
+      return v0 + ((tvl - t0) / (t1 - t0)) * (v1 - v0);
     }
   }
-
-  const lowBand = profile.filter(p => p.tvl >= 350 && p.tvl <= 500);
-  const hiBand = profile.filter(p => p.tvl >= 650 && p.tvl <= 775);
-  const lowMean = lowBand.length ? lowBand.reduce((a, b) => a + b.normMTF, 0) / lowBand.length : 0.4;
-  const hiMean = hiBand.length ? hiBand.reduce((a, b) => a + b.normMTF, 0) / hiBand.length : 0.1;
-  const cliffRatio = hiMean > 0.01 ? (lowMean / hiMean) : 0;
-
-  const isCoarseGrille = (grilleRatio > 1.72 && maxStepDrop < -0.22) || (cliffRatio > 4.35 && hiMean < 0.175);
-  return {
-    detectedType: isCoarseGrille ? 'Aperture Grille / Slot Mask' : 'Dot-Trio / Fine Mask',
-    isCoarseGrille,
-    grilleRatio: Number(Math.max(grilleRatio, cliffRatio / 2.2).toFixed(2)),
-    maxStepDrop: Number(maxStepDrop.toFixed(3))
-  };
+  return 0.155;
 }
 
 function computeCutoffFromProfile(profile, W, pxPer100) {
@@ -675,32 +667,39 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
   const ceilingDiv = scanMode === '31khz' ? 2.45 : (scanMode === '24khz' ? 2.50 : 2.55);
   const opticCeiling = pxPer100 ? Math.min(860, Math.round((pxPer100 * 13.714) / ceilingDiv)) : 820;
 
-  const floorPts = profile.filter(p => p.tvl >= 875 && p.tvl <= 950);
-  const noiseFloor = floorPts.length
-    ? floorPts.reduce((a, b) => a + b.normMTF, 0) / floorPts.length
-    : 0.06;
-
-  const refPts = profile.filter(p => p.tvl >= 325 && p.tvl <= 450);
-  const refMean = refPts.length
-    ? refPts.reduce((a, b) => a + b.normMTF, 0) / refPts.length
-    : 0.30;
-
   const areaPts = profile.filter(p => p.tvl >= 450 && p.tvl <= 760);
   const integratedArea = areaPts.length
     ? Number((areaPts.reduce((a, b) => a + b.normMTF, 0) / areaPts.length).toFixed(3))
     : 0;
 
-  const sig = detectMaskSignature(profile);
-  const useGrilleLogic = maskSetting === 'aperture' || maskSetting === 'slot' || (maskSetting === 'auto' && sig.isCoarseGrille);
+  const refPts = profile.filter(p => p.tvl >= 350 && p.tvl <= 450);
+  const refMean = refPts.length ? refPts.reduce((a, b) => a + b.normMTF, 0) / refPts.length : 0.30;
 
-  if (useGrilleLogic) {
-    const rollPts = profile.filter(p => p.tvl >= 530 && p.tvl <= 585);
-    let cutPt = rollPts[Math.floor(rollPts.length * 0.5)] || profile.find(p => p.tvl >= 555) || profile[0];
-    const peak500 = Math.max(...profile.filter(p => p.tvl >= 450 && p.tvl <= 530).map(p => p.normMTF), refMean);
-    for (let j = 0; j < rollPts.length; j++) {
-      if (rollPts[j].normMTF <= peak500 * 0.58) { cutPt = rollPts[j]; break; }
+  const grillePts = profile.filter(p => p.tvl >= 565 && p.tvl <= 625);
+  const grillePeak = grillePts.length ? Math.max(...grillePts.map(p => p.normMTF)) : 0;
+  const grilleRatio = refMean > 0.06 ? Number((grillePeak / refMean).toFixed(2)) : 0;
+
+  const hiTailPts = profile.filter(p => p.tvl >= 775 && p.tvl <= 825);
+  const hiTailMean = hiTailPts.length ? hiTailPts.reduce((a, b) => a + b.normMTF, 0) / hiTailPts.length : 0;
+
+  const pt550 = profile.find(p => p.tvl >= 550);
+  const pt600 = profile.find(p => p.tvl >= 600);
+  const drop550to600 = (pt550 && pt600) ? (pt550.normMTF - pt600.normMTF) : 0;
+
+  const isGrilleBeat = (grilleRatio > 1.75 && hiTailMean < 0.115);
+  const cliff550to600 = (drop550to600 > 0.36 && hiTailMean < 0.155);
+  const forceGrille = maskSetting === 'aperture' || maskSetting === 'slot';
+  const useGrille = forceGrille ? (isGrilleBeat || cliff550to600) : (maskSetting === 'auto' && (isGrilleBeat || cliff550to600));
+
+  if (useGrille) {
+    let cutPt = profile.find(p => p.tvl >= 550) || profile[0];
+    for (let i = 0; i < profile.length; i++) {
+      if (profile[i].tvl >= 535 && profile[i].tvl <= 565 && profile[i].normMTF < getMinEnvelope(profile[i].tvl)) {
+        cutPt = profile[i];
+        break;
+      }
     }
-    const finalTvl = Math.max(535, Math.min(585, cutPt.tvl));
+    const finalTvl = Math.max(535, Math.min(560, cutPt.tvl));
     const matchPt = profile.find(p => p.tvl >= finalTvl) || cutPt;
     return {
       tvl: finalTvl,
@@ -708,69 +707,48 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
       pureDftCutoff: finalTvl,
       moireCutoff: integratedArea,
       blackoutTvl: finalTvl,
-      maskCarrierRatio: sig.grilleRatio,
-      detectedMask: maskSetting === 'auto' ? sig.detectedType : maskSetting
+      maskCarrierRatio: grilleRatio,
+      detectedMask: maskSetting === 'auto' ? 'Aperture Grille / Slot Mask' : maskSetting
     };
   }
 
-  const activeThresh = Math.max(0.185, noiseFloor * 2.10);
-  const dropThresh = Math.max(0.152, noiseFloor * 1.65);
-
-  let seenResolved = false;
-  let lastGoodIdx = -1;
+  let lastPassPt = profile.find(p => p.tvl >= 350) || profile[0] || { tvl: 350, cx: Math.round(W * 0.35) };
+  let failStreak = 0;
   let blackoutTvl = null;
 
   for (let i = 0; i < profile.length; i++) {
-    if (profile[i].tvl > opticCeiling) break;
-    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= dropThresh) {
-      blackoutTvl = profile[i].tvl;
-    }
-    if (profile[i].tvl >= 280 && profile[i].normMTF >= Math.max(0.18, activeThresh)) {
-      seenResolved = true;
-      lastGoodIdx = i;
-    }
-    if (seenResolved && profile[i].tvl >= 480 && profile[i].normMTF >= activeThresh) {
-      lastGoodIdx = i;
-    }
+    const p = profile[i];
+    if (p.tvl < 350 || p.tvl > opticCeiling) continue;
+    if (!blackoutTvl && p.tvl >= 500 && p.normMTF <= 0.145) blackoutTvl = p.tvl;
 
-    if (seenResolved && profile[i].tvl >= 520 && i >= lastGoodIdx + 3) {
-      let sustainedDrop = true;
-      for (let k = 0; k < 3; k++) {
-        if (profile[i - k].normMTF > dropThresh) { sustainedDrop = false; break; }
-      }
-      if (sustainedDrop) {
-        const ahead = profile.slice(i + 1, Math.min(profile.length, i + 28)).filter(p => p.tvl <= opticCeiling);
-        const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        const hiTail = profile.filter(p => p.tvl >= 725 && p.tvl <= Math.min(835, opticCeiling));
-        const hiTailMax = hiTail.length ? Math.max(...hiTail.map(p => p.normMTF)) : 0;
-        if (maxAhead < activeThresh * 1.12 && !(profile[i].tvl < 680 && hiTailMax > Math.max(0.145, noiseFloor * 1.75))) {
-          const cutPt = profile[Math.min(profile.length - 1, lastGoodIdx + 1)];
-          return {
-            tvl: cutPt.tvl,
-            cx: cutPt.cx,
-            pureDftCutoff: cutPt.tvl,
-            moireCutoff: integratedArea,
-            blackoutTvl,
-            maskCarrierRatio: sig.grilleRatio,
-            detectedMask: maskSetting === 'auto' ? sig.detectedType : maskSetting
-          };
-        }
+    const req = getMinEnvelope(p.tvl);
+    if (p.normMTF >= req) {
+      lastPassPt = p;
+      failStreak = 0;
+    } else {
+      failStreak++;
+      if (failStreak >= 3 && !(p.tvl < 775 && hiTailMean >= 0.145)) {
+        return {
+          tvl: lastPassPt.tvl,
+          cx: lastPassPt.cx,
+          pureDftCutoff: lastPassPt.tvl,
+          moireCutoff: integratedArea,
+          blackoutTvl,
+          maskCarrierRatio: grilleRatio,
+          detectedMask: maskSetting === 'auto' ? 'Dot-Trio / Fine Mask' : maskSetting
+        };
       }
     }
   }
 
-  const fallbackPt = lastGoodIdx >= 0
-    ? profile[Math.min(profile.length - 1, lastGoodIdx + 1)]
-    : (profile[profile.length - 1] || { tvl: 800, cx: Math.round(W * 0.85) });
-
   return {
-    tvl: fallbackPt.tvl,
-    cx: fallbackPt.cx,
-    pureDftCutoff: fallbackPt.tvl,
+    tvl: lastPassPt.tvl,
+    cx: lastPassPt.cx,
+    pureDftCutoff: lastPassPt.tvl,
     moireCutoff: integratedArea,
     blackoutTvl,
-    maskCarrierRatio: sig.grilleRatio,
-    detectedMask: maskSetting === 'auto' ? sig.detectedType : maskSetting
+    maskCarrierRatio: grilleRatio,
+    detectedMask: maskSetting === 'auto' ? 'Dot-Trio / Fine Mask' : maskSetting
   };
 }
 
