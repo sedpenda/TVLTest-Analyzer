@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.126</title>
+<title>TVLTest Analyzer v0.127</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.126 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.127 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -115,7 +115,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.126", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.127", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -679,8 +679,8 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
   }
 
   // Adaptive SNR cutoff: resolved bars stay meaningfully above the capture's own 875..950 TVL noise floor
-  const activeThresh = Math.max(0.115, noiseFloor * 1.95);
-  const dropThresh = Math.max(0.095, noiseFloor * 1.55);
+  const activeThresh = Math.max(0.082, noiseFloor * 1.85);
+  const dropThresh = Math.max(0.068, noiseFloor * 1.45);
 
   let seenResolved = false;
   let lastGoodIdx = -1;
