@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.123</title>
+<title>TVLTest Analyzer v0.124</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.123 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.124 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -120,7 +120,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.123", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.124", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -261,7 +261,7 @@ function livePreviewLoop() {
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 28;
-  if (res.sharpness < 17.5) {
+  if (res.sharpness < 25.5) {
     if (!window.blurStartMs) { window.blurStartMs = nowMs; window.blurMinSharp = res.sharpness; }
     else {
       if (res.sharpness < window.blurMinSharp) window.blurMinSharp = res.sharpness;
@@ -282,7 +282,7 @@ function livePreviewLoop() {
   }
   const beamPaced = (!window.lastRefTime || (nowMs - window.lastRefTime) >= 110) && nowMs >= (window.focusHoldUntil || 0);
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
-  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
+  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= 25.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
   if (frameAccepted) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
@@ -644,34 +644,6 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
   const integratedArea = areaPts.length
     ? Number((areaPts.reduce((a, b) => a + b.normMTF, 0) / areaPts.length).toFixed(3))
     : 0;
-
-  // Physical Aperture-Grille Trough-Rebound Check:
-  // On coarse-pitch consumer CRTs (e.g., 27" Sony), bars peak at 500-525 TVL, collapse into a trough at 550-575 TVL,
-  // and then produce a secondary phosphor-grille beat at 625 TVL. Broadcast monitors stay flat/high through 550-650 TVL.
-  const prePeakPts = profile.filter(p => p.tvl >= 500 && p.tvl <= 530);
-  const troughPts = profile.filter(p => p.tvl >= 550 && p.tvl <= 580);
-  const grillePts = profile.filter(p => p.tvl >= 615 && p.tvl <= 635);
-  const prePeak = prePeakPts.length ? Math.max(...prePeakPts.map(p => p.normMTF)) : 0;
-  const troughMin = troughPts.length ? Math.min(...troughPts.map(p => p.normMTF)) : 1;
-  const grillePeak = grillePts.length ? Math.max(...grillePts.map(p => p.normMTF)) : 0;
-
-  if (prePeak > 0.16 && troughMin <= prePeak * 0.82 && grillePeak >= troughMin * 1.65) {
-    // True cutoff is right at the 535-560 TVL roll-off before the 625 TVL aperture-grille beat
-    let cutPt = troughPts[0] || profile.find(p => p.tvl >= 545) || profile[0];
-    for (let j = 0; j < troughPts.length; j++) {
-      if (troughPts[j].normMTF <= prePeak * 0.85) { cutPt = troughPts[j]; break; }
-    }
-    const finalTvl = Math.max(530, Math.min(565, cutPt.tvl));
-    const matchPt = profile.find(p => p.tvl >= finalTvl) || cutPt;
-    return {
-      tvl: finalTvl,
-      cx: matchPt.cx,
-      pureDftCutoff: finalTvl,
-      moireCutoff: integratedArea,
-      blackoutTvl: finalTvl,
-      maskCarrierRatio: Number((grillePeak / Math.max(0.05, troughMin)).toFixed(2))
-    };
-  }
 
   let seenResolved = false;
   let lastGoodIdx = -1;
