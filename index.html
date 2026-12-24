@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.106</title>
+<title>TVLTest Analyzer v0.107</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.106 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.107 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.106", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.107", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -245,8 +245,8 @@ function livePreviewLoop() {
   const topBow = (topY - topEdgeAvg) / boxH;
   const botBow = (botEdgeAvg - botY) / boxH;
   const verticalPitchSkew = Math.abs(topBow - botBow);
-  const isEyeLevel = verticalPitchSkew < 0.085;
-  const isStraightOn = keystoneSkew < 0.085 && centerLineSkew < 0.085;
+  const isEyeLevel = verticalPitchSkew < 0.13;
+  const isStraightOn = keystoneSkew < 0.12 && centerLineSkew < 0.11;
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 28;
@@ -296,7 +296,7 @@ function livePreviewLoop() {
     return;
   } else if (refFrames.length > 0 && (frameAccepted || !beamPaced)) {
     banner.style.color = '#3fb950';
-    banner.textContent = 'Slowly pan/move camera slightly (' + pct + '%) to average moire...';
+    banner.textContent = 'Gently move camera slightly in/out & side-to-side (' + pct + '%)...';
   } else {
     banner.style.color = '#58a6ff';
     banner.textContent = !goodSpan
@@ -635,18 +635,6 @@ function evaluateFrame(data, W, H) {
 function computeCutoffFromProfile(profile, W, pxPer100) {
   const opticCeiling = pxPer100 ? Math.min(860, Math.round((pxPer100 * 13.714) / 2.55)) : 820;
 
-  const platPts = profile.filter(p => p.tvl >= 350 && p.tvl <= 500);
-  const platMean = platPts.length
-    ? platPts.reduce((a, b) => a + b.normMTF, 0) / platPts.length
-    : 0.25;
-
-  const hiPts = profile.filter(p => p.tvl >= 575 && p.tvl <= 650);
-  const hiPeak = hiPts.length ? Math.max(...hiPts.map(p => p.normMTF)) : 0;
-  const postPts = profile.filter(p => p.tvl >= 675 && p.tvl <= 725);
-  const postMean = postPts.length ? postPts.reduce((a, b) => a + b.normMTF, 0) / postPts.length : 0;
-  const hasMaskAlias = platMean > 0.08 && (hiPeak / platMean) > 1.72 && (postMean / Math.max(0.1, hiPeak)) < 0.35;
-
-  // Integrated MTF area across 450..760 TVL (captures overall high-frequency resolving power)
   const areaPts = profile.filter(p => p.tvl >= 450 && p.tvl <= 760);
   const integratedArea = areaPts.length
     ? Number((areaPts.reduce((a, b) => a + b.normMTF, 0) / areaPts.length).toFixed(3))
@@ -661,23 +649,6 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
     if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= 0.13) {
       blackoutTvl = profile[i].tvl;
     }
-
-    if (hasMaskAlias && profile[i].tvl >= 535 && profile[i].tvl <= 605) {
-      if (profile[i].normMTF >= platMean * 1.30) {
-        const cutIdx = Math.max(0, i - 2);
-        const cutPt = profile[cutIdx];
-        const cappedTvl = Math.min(580, cutPt.tvl);
-        return {
-          tvl: cutPt.tvl,
-          cx: cutPt.cx,
-          pureDftCutoff: cutPt.tvl,
-          moireCutoff: integratedArea,
-          blackoutTvl,
-          maskCarrierRatio: Number((hiPeak / platMean).toFixed(2))
-        };
-      }
-    }
-
     if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.25) {
       seenResolved = true;
       lastGoodIdx = i;
@@ -694,7 +665,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
       if (sustainedDrop) {
         const ahead = profile.slice(i + 1, Math.min(profile.length, i + 17)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        if (maxAhead < 0.195) {
+        if (maxAhead < 0.205) {
           const cutPt = profile[Math.min(profile.length - 1, lastGoodIdx + 1)];
           return {
             tvl: cutPt.tvl,
@@ -702,7 +673,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
             pureDftCutoff: cutPt.tvl,
             moireCutoff: integratedArea,
             blackoutTvl,
-            maskCarrierRatio: Number((hiPeak / Math.max(0.05, platMean)).toFixed(2))
+            maskCarrierRatio: 0
           };
         }
       }
@@ -719,7 +690,7 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
     pureDftCutoff: fallbackPt.tvl,
     moireCutoff: integratedArea,
     blackoutTvl,
-    maskCarrierRatio: Number((hiPeak / Math.max(0.05, platMean)).toFixed(2))
+    maskCarrierRatio: 0
   };
 }
 
