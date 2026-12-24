@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.087</title>
+<title>TVLTest Analyzer v0.088</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.087 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.088 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -107,14 +107,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 6;
+const TARGET_REFS = 10;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.087", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.088", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -246,7 +246,7 @@ function livePreviewLoop() {
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 28;
-  const beamPaced = (!window.lastRefTime || (nowMs - window.lastRefTime) >= 60) && nowMs >= (window.focusHoldUntil || 0);
+  const beamPaced = (!window.lastRefTime || (nowMs - window.lastRefTime) >= 110) && nowMs >= (window.focusHoldUntil || 0);
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
   if (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse) {
     refFrames.push({ frame: rawFrame, res });
@@ -641,7 +641,10 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
 }
 
 function fuseMultiFrameResults(topShots) {
-  if (topShots.length >= 6) {
+  if (topShots.length >= 8) {
+    const byTvl = [...topShots].sort((a, b) => a.res.cutoffTVL - b.res.cutoffTVL);
+    topShots = byTvl.slice(2, byTvl.length - 2);
+  } else if (topShots.length >= 5) {
     const byTvl = [...topShots].sort((a, b) => a.res.cutoffTVL - b.res.cutoffTVL);
     topShots = byTvl.slice(1, byTvl.length - 1);
   }
