@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.091</title>
+<title>TVLTest Analyzer v0.092</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.091 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.092 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -91,7 +91,7 @@
           <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Est. Electron Beam Spot Size</span>
           <input type="number" id="diagInchInput" placeholder="CRT in. (e.g. 13)" style="width:118px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:3px 7px;border-radius:5px;font-size:0.75rem;">
         </div>
-        <div id="spotOut" style="font-size:1.45rem;font-weight:800;color:var(--amber);margin:2px 0;">—</div>
+        <div id="spotOut" style="font-size:1.45rem;font-weight:800;color:var(--blue);margin:2px 0;">—</div>
         <div id="spotSub" style="font-size:0.76rem;color:var(--muted);">Enter CRT diagonal inches for physical mm spot diameter</div>
       </div>
       <div class="qc" id="qcFocus"><b>Focus Quality:</b> Waiting for camera or photo...</div>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.091", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
+  const payload = { version: "v0.092", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -593,51 +593,27 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
 
   for (let i = 0; i < profile.length; i++) {
     if (profile[i].tvl > opticCeiling) break;
-    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= 0.10) {
+    if (!blackoutTvl && profile[i].tvl >= 500 && profile[i].normMTF <= 0.14) {
       blackoutTvl = profile[i].tvl;
     }
-    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.30) {
+    if (profile[i].tvl >= 360 && profile[i].normMTF >= 0.26) {
       seenResolved = true;
       lastGoodIdx = i;
     }
-    if (seenResolved && profile[i].tvl >= 480 && profile[i].normMTF >= 0.175) {
+    if (seenResolved && profile[i].tvl >= 480 && profile[i].normMTF >= 0.20) {
       lastGoodIdx = i;
     }
+
+    // Pure physical cutoff: lock once curve drops <= 0.15 for 3 consecutive steps (15 TVL) without rebounding >= 0.21
     if (seenResolved && profile[i].tvl >= 500 && i >= lastGoodIdx + 3) {
-      let hitBlackout = true;
-      for (let b = 0; b < 3; b++) {
-        if (profile[i - b].normMTF > 0.142) { hitBlackout = false; break; }
-      }
       let sustainedDrop = true;
-      for (let k = 0; k < 4; k++) {
-        if (profile[i - k].normMTF > 0.165) { sustainedDrop = false; break; }
+      for (let k = 0; k < 3; k++) {
+        if (profile[i - k].normMTF > 0.15) { sustainedDrop = false; break; }
       }
-      if (hitBlackout || sustainedDrop) {
+      if (sustainedDrop) {
         const ahead = profile.slice(i + 1, Math.min(profile.length, i + 15)).filter(p => p.tvl <= opticCeiling);
         const maxAhead = ahead.length ? Math.max(...ahead.map(p => p.normMTF)) : 0;
-        if (hitBlackout || maxAhead < 0.215) {
-          const lowPlat = profile.filter(p => p.tvl >= 375 && p.tvl <= 525);
-          const grilleZone = profile.filter(p => p.tvl >= 600 && p.tvl <= 635);
-          const lowMean = lowPlat.length ? lowPlat.reduce((a, b) => a + b.normMTF, 0) / lowPlat.length : 0.3;
-          const grillePeak = grilleZone.length ? Math.max(...grilleZone.map(p => p.normMTF)) : 0;
-          if (lowMean > 0.08 && (grillePeak / lowMean) > 2.15) {
-            let grilleOnset = 550;
-            for (let m = 0; m < profile.length; m++) {
-              if (profile[m].tvl >= 535 && profile[m].tvl <= 595 && profile[m].normMTF >= lowMean * 1.45) {
-                grilleOnset = profile[m].tvl - 15;
-                break;
-              }
-            }
-            const gPt = profile.find(p => p.tvl >= grilleOnset) || profile[0];
-            return {
-              tvl: grilleOnset,
-              cx: gPt ? gPt.cx : Math.round(W * 0.5),
-              pureDftCutoff: grilleOnset,
-              moireCutoff: grilleOnset,
-              blackoutTvl,
-              maskCarrierRatio: Number((grillePeak / lowMean).toFixed(2))
-            };
-          }
+        if (maxAhead < 0.21) {
           const cutPt = profile[Math.min(profile.length - 1, lastGoodIdx + 1)];
           return {
             tvl: cutPt.tvl,
@@ -650,32 +626,6 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
         }
       }
     }
-  }
-
-  // Check if 600-635 TVL exhibits a >2.1x physical phosphor-grille beat spike above the 375-525 TVL plateau:
-  // On coarse-pitch consumer CRTs (e.g. 27" Sony), the tube's true TVL limit is right before that grille collision (~545-555 TVL)!
-  const lowPlat = profile.filter(p => p.tvl >= 375 && p.tvl <= 525);
-  const grilleZone = profile.filter(p => p.tvl >= 600 && p.tvl <= 635);
-  const lowMean = lowPlat.length ? lowPlat.reduce((a, b) => a + b.normMTF, 0) / lowPlat.length : 0.3;
-  const grillePeak = grilleZone.length ? Math.max(...grilleZone.map(p => p.normMTF)) : 0;
-  if (lowMean > 0.08 && (grillePeak / lowMean) > 2.15) {
-    // Locate the onset of the grille beat right around 545-560 TVL
-    let grilleOnset = 550;
-    for (let i = 0; i < profile.length; i++) {
-      if (profile[i].tvl >= 535 && profile[i].tvl <= 595 && profile[i].normMTF >= lowMean * 1.45) {
-        grilleOnset = profile[i].tvl - 15;
-        break;
-      }
-    }
-    const gPt = profile.find(p => p.tvl >= grilleOnset) || profile[0];
-    return {
-      tvl: grilleOnset,
-      cx: gPt ? gPt.cx : Math.round(W * 0.5),
-      pureDftCutoff: grilleOnset,
-      moireCutoff: grilleOnset,
-      blackoutTvl,
-      maskCarrierRatio: Number((grillePeak / lowMean).toFixed(2))
-    };
   }
 
   const fallbackPt = lastGoodIdx >= 0
