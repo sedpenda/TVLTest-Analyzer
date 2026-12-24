@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.104</title>
+<title>TVLTest Analyzer v0.105</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.104 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.105 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.104", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], ...sessionPasses };
+  const payload = { version: "v0.105", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -181,6 +181,8 @@ window.focusHoldUntil = 0;
 window.focusDropEvents = new Array();
 window.blurStartMs = 0;
 window.blurMinSharp = 999;
+window.guidanceLog = new Array();
+window.lastLoggedPrompt = '';
 
 document.getElementById('refocusBtn').onclick = async () => {
   window.focusResetCount = (window.focusResetCount || 0) + 1;
@@ -216,7 +218,7 @@ function livePreviewLoop() {
   const fullHorizFit = res.xSweepL > W * 0.03 && xRight < W * 0.97;
   const chartCenter = res.xSweepL + res.pxPer100 * 4.0;
   const midY = (topY + botY) * 0.5;
-  const isVertCentered = Math.abs(midY - H * 0.5) < H * 0.20;
+  const isVertCentered = Math.abs(midY - H * 0.5) < H * 0.11;
   const isCentered = Math.abs(chartCenter - W * 0.5) < W * 0.16 && isVertCentered;
   const goodSpan = res.pxPer100 >= 174 && res.pxPer100 <= 194 && fullHorizFit && fullVerticalFit;
 
@@ -245,7 +247,7 @@ function livePreviewLoop() {
     if (!window.blurStartMs) { window.blurStartMs = nowMs; window.blurMinSharp = res.sharpness; }
     else {
       if (res.sharpness < window.blurMinSharp) window.blurMinSharp = res.sharpness;
-      if ((nowMs - window.blurStartMs) > 2500 && (!window.lastAutoNudge || (nowMs - window.lastAutoNudge) > 4000)) {
+      if ((nowMs - window.blurStartMs) > 1200 && (!window.lastAutoNudge || (nowMs - window.lastAutoNudge) > 2500)) {
         window.lastAutoNudge = nowMs;
         try {
           const vTrack = stream && stream.getVideoTracks()[0];
@@ -297,10 +299,23 @@ function livePreviewLoop() {
         : !isStraightOn
           ? 'Stand directly in front of the CRT (camera angled too far to the side)'
         : !isCentered
-          ? (!isVertCentered ? 'Raise or lower camera so the chart is centered vertically at eye level' : 'Center the Horizontal Sweep chart horizontally in the frame')
+          ? (!isVertCentered ? 'Raise or lower camera to dead center of screen (do not angle upward from below)' : 'Center the Horizontal Sweep chart horizontally in the frame')
           : res.sharpness < 14.0
             ? 'Hold camera steady to lock sharp focus...'
             : 'Hold steady...';
+  }
+  const curPrompt = document.getElementById('scanBanner').textContent || '';
+  if (curPrompt && curPrompt !== window.lastLoggedPrompt && !curPrompt.startsWith('Slowly pan')) {
+    window.lastLoggedPrompt = curPrompt;
+    if (window.guidanceLog.length < 120) {
+      window.guidanceLog.push({
+        before_pass: passCounter + 1,
+        prompt: curPrompt,
+        pxPer100: Number(res.pxPer100.toFixed(1)),
+        vert_offset_pct: Number((((midY - H * 0.5) / H) * 100).toFixed(1)),
+        sharpness: Number(res.sharpness.toFixed(1))
+      });
+    }
   }
   liveTimer = requestAnimationFrame(livePreviewLoop);
 }
