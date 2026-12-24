@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.105</title>
+<title>TVLTest Analyzer v0.106</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.105 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.106 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -114,7 +114,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.105", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.106", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -220,7 +220,7 @@ function livePreviewLoop() {
   const midY = (topY + botY) * 0.5;
   const isVertCentered = Math.abs(midY - H * 0.5) < H * 0.11;
   const isCentered = Math.abs(chartCenter - W * 0.5) < W * 0.16 && isVertCentered;
-  const goodSpan = res.pxPer100 >= 174 && res.pxPer100 <= 194 && fullHorizFit && fullVerticalFit;
+  const goodSpan = res.pxPer100 >= 171 && res.pxPer100 <= 196 && fullHorizFit && fullVerticalFit;
 
   const xLProbe = Math.max(4, Math.round(res.xSweepL + res.pxPer100 * 0.8));
   const xRProbe = Math.min(W - 5, Math.round(xRight - res.pxPer100 * 0.8));
@@ -239,7 +239,14 @@ function livePreviewLoop() {
   const yMidRight = res.yBotCol ? (res.yTopCol[xRProbe] + res.yBotCol[xRProbe]) * 0.5 : H * 0.5;
   const rollTiltPx = Math.abs(yMidLeft - yMidRight);
   const isLevel = rollTiltPx < 18;
-  const isStraightOn = keystoneSkew < 0.09 && centerLineSkew < 0.08;
+  const boxH = Math.max(20, botY - topY);
+  const topEdgeAvg = res.yTopCol ? (res.yTopCol[xLProbe] + res.yTopCol[xRProbe]) * 0.5 : topY;
+  const botEdgeAvg = res.yBotCol ? (res.yBotCol[xLProbe] + res.yBotCol[xRProbe]) * 0.5 : botY;
+  const topBow = (topY - topEdgeAvg) / boxH;
+  const botBow = (botEdgeAvg - botY) / boxH;
+  const verticalPitchSkew = Math.abs(topBow - botBow);
+  const isEyeLevel = verticalPitchSkew < 0.085;
+  const isStraightOn = keystoneSkew < 0.085 && centerLineSkew < 0.085;
 
   const nowMs = performance.now();
   const isStill = !window.lastRefX || Math.abs(res.xSweepL - window.lastRefX) < 28;
@@ -272,7 +279,7 @@ function livePreviewLoop() {
   }
   const beamPaced = (!window.lastRefTime || (nowMs - window.lastRefTime) >= 110) && nowMs >= (window.focusHoldUntil || 0);
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
-  if (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse) {
+  if (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
   }
@@ -283,7 +290,7 @@ function livePreviewLoop() {
   drawColorOverlay(res);
 
   const banner = document.getElementById('scanBanner');
-  const frameAccepted = (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isLevel && isStill && beamPaced && noPulse);
+  const frameAccepted = (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
   if (refFrames.length >= TARGET_REFS) {
     finalizeMultiRefScan();
     return;
@@ -293,10 +300,12 @@ function livePreviewLoop() {
   } else {
     banner.style.color = '#58a6ff';
     banner.textContent = !goodSpan
-      ? (!fullVerticalFit || !fullHorizFit ? 'Adjust framing so the entire chart (top, bottom & sides) fits inside the screen' : (res.pxPer100 < 174 ? 'Move camera slightly closer to the screen...' : 'Move camera slightly back from the screen...'))
+      ? (!fullVerticalFit || !fullHorizFit ? 'Adjust framing so the entire chart (top, bottom & sides) fits inside the screen' : (res.pxPer100 < 171 ? 'Move camera slightly closer to the screen...' : 'Move camera slightly back from the screen...'))
       : !isLevel
         ? 'Level the camera horizontally (chart is tilted)'
-        : !isStraightOn
+        : !isEyeLevel
+          ? 'Raise or lower camera to dead-center height (avoid angling upward/downward)'
+          : !isStraightOn
           ? 'Stand directly in front of the CRT (camera angled too far to the side)'
         : !isCentered
           ? (!isVertCentered ? 'Raise or lower camera to dead center of screen (do not angle upward from below)' : 'Center the Horizontal Sweep chart horizontally in the frame')
