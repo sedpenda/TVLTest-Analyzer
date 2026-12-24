@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.148</title>
+<title>TVLTest Analyzer v0.149</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.148 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.149 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -143,7 +143,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.148", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.149", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -174,7 +174,7 @@ function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('camBtn').textContent = 'Start Camera Scan';
   document.getElementById('snapBtn').style.display = 'none';
-  (document.getElementById('manualFocusBar') || { style: {} }).style.display = 'none';
+  ((document.getElementById('manualFocusBar') || { style: {}, value: '' }) || { style: {} }).style.display = 'none';
 }
 
 function setupFocusControls(vTrack) {}
@@ -886,7 +886,7 @@ function updateBeamSpotSize(tvlVal) {
     return;
   }
   const pctHeight = (106.0 / tvlVal);
-  const diagIn = parseFloat(document.getElementById('diagInchInput').value);
+  const diagIn = parseFloat((document.getElementById('diagInchInput') || { style: {}, value: '' }).value);
   if (diagIn && diagIn >= 3 && diagIn <= 60) {
     const heightMm = diagIn * 25.4 * 0.60;
     const spotMm = heightMm * (1.06 / tvlVal);
@@ -898,7 +898,7 @@ function updateBeamSpotSize(tvlVal) {
   }
 }
 
-document.getElementById('diagInchInput').oninput = () => {
+(document.getElementById('diagInchInput') || { style: {}, value: '' }).oninput = () => {
   const arr = window.passHistoryTVL || new Array();
   if (!arr.length) return;
   const sorted = [...arr].sort((a, b) => a - b);
@@ -961,8 +961,8 @@ pxPer100: Number(res.pxPer100.toFixed(1)),
     moire_ring_cutoff_tvl: res.diag ? res.diag.moireCutoff : null,
     blackout_floor_tvl: res.diag ? res.diag.blackoutTvl : null,
     mask_carrier_ratio: res.diag ? res.diag.maskCarrierRatio : null,
-    est_spot_mm: (parseFloat(document.getElementById('diagInchInput').value) > 0)
-      ? Number(((parseFloat(document.getElementById('diagInchInput').value) * 25.4 * 0.60) * (1.06 / res.cutoffTVL)).toFixed(3))
+    est_spot_mm: (parseFloat((document.getElementById('diagInchInput') || { style: {}, value: '' }).value) > 0)
+      ? Number(((parseFloat((document.getElementById('diagInchInput') || { style: {}, value: '' }).value) * 25.4 * 0.60) * (1.06 / res.cutoffTVL)).toFixed(3))
       : null,
 color_lines_locked: res.colorLines,
 sensor_noise_floor: sensorFloor,
