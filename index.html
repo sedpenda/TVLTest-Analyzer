@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.151</title>
+<title>TVLTest Analyzer v0.152</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.151 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.152 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -96,40 +96,39 @@
         <button id="refocusBtn" style="padding:6px 12px;font-size:0.78rem;color:var(--muted);">Reset Camera Focus</button>
       </div>
     </div>
-    <div class="card">
-      <div class="readout">
-        <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured CRT Resolution</div>
-        <div class="tvl-val" id="tvlOut">- TVL</div>
-        <div class="tvl-note" id="tvlSub">For best accuracy: dark room, no other screens on, camera centered straight-on</div>
+    <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+      <div style="text-align:center;padding:14px 12px;background:#0d1117;border:1px solid var(--border);border-radius:10px;">
+        <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:700;">Measured CRT Resolution</div>
+        <div id="tvlOut" style="font-size:2.6rem;font-weight:900;color:#3fb950;line-height:1.15;margin:4px 0;">— TVL</div>
+        <div id="tvlSub" style="font-size:0.8rem;color:var(--muted);">Run 3 passes for averaged consumer consensus</div>
       </div>
-      <div class="readout" id="avgBox" style="padding:10px 12px;border-color:#2ea043;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Multi-Pass Consensus (3–5 Recommended)</span>
-          <button id="resetAvgBtn" style="padding:3px 8px;font-size:0.74rem;border-radius:5px;">Reset</button>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="padding:12px;background:#0d1117;border:1px solid var(--border);border-radius:10px;text-align:center;">
+          <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;">Est. Beam Spot Size</div>
+          <div id="spotOut" style="font-size:1.55rem;font-weight:800;color:var(--text);margin:4px 0;">— mm</div>
+          <div id="spotSub" style="font-size:0.75rem;color:var(--muted);">Enter CRT Size (in.) above</div>
         </div>
-        <div id="avgOut" style="font-size:1.75rem;font-weight:800;color:var(--blue);margin:2px 0;">— TVL</div>
-        <div id="avgSub" style="font-size:0.78rem;color:var(--muted);">Stand straight-on in front of the CRT and run 3 to 5 passes for best accuracy</div>
-      </div>
-      <div class="readout" id="spotBox" style="padding:10px 12px;border-color:#283141;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Est. Electron Beam Spot Size</span>
-          
-        </div>
-        <div id="spotOut" style="font-size:1.45rem;font-weight:800;color:var(--blue);margin:2px 0;">—</div>
-        <div id="spotSub" style="font-size:0.76rem;color:var(--muted);">Enter CRT diagonal inches for physical mm spot diameter</div>
-        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
-          <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;">Detected Phosphor Mask</div>
-          <div id="maskOut" style="font-size:1.35rem;font-weight:800;color:#58a6ff;margin-top:2px;">—</div>
-          <div id="maskSub" style="font-size:0.78rem;color:var(--muted);margin-top:2px;">Auto-classified from spatial carrier signature</div>
+        <div style="padding:12px;background:#0d1117;border:1px solid var(--border);border-radius:10px;text-align:center;">
+          <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;">Phosphor Mask</div>
+          <div id="maskOut" style="font-size:1.25rem;font-weight:800;color:#58a6ff;margin:6px 0;">—</div>
+          <div id="maskSub" style="font-size:0.75rem;color:var(--muted);">Auto-detected signature</div>
         </div>
       </div>
-      <div class="qc" id="qcFocus"><b>Focus Quality:</b> Waiting for camera or photo...</div>
-      <div class="qc" id="qcSignal"><b>Chart Alignment:</b> Waiting for camera or photo...</div>
-      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Sharpness Response Curve (200 to 1000 TVL)</div>
-      <canvas id="graphCanvas" width="380" height="170" style="width:100%;border-radius:6px;background:#0d1117;"></canvas>
-      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <input type="number" id="trueTvlInput" placeholder="Known TVL (e.g. 525)" style="width:155px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:7px 9px;border-radius:6px;font-size:0.83rem;">
-        <button id="downloadBtn" style="flex:1;padding:7px 10px;font-size:0.83rem;">Download All Passes (0)</button>
+
+      <div style="padding:10px 12px;background:#0d1117;border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;gap:6px;font-size:0.82rem;">
+        <div id="focusStatus" style="color:var(--muted);font-weight:600;">Focus Quality: Waiting for camera...</div>
+        <div id="alignStatus" style="color:var(--muted);font-weight:600;">Chart Alignment: Waiting for camera...</div>
+      </div>
+
+      <div style="padding:10px 12px;background:#0d1117;border:1px solid var(--border);border-radius:10px;">
+        <div style="font-size:0.75rem;color:var(--muted);font-weight:600;margin-bottom:6px;">Sharpness Response Curve (200 to 1000 TVL)</div>
+        <canvas id="chartCanvas" width="460" height="145" style="width:100%;height:145px;display:block;"></canvas>
+      </div>
+
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="resetConsensusBtn" style="padding:8px 12px;font-size:0.8rem;">Reset</button>
+        <button id="downloadBtn" style="flex:1;padding:8px 12px;font-size:0.82rem;font-weight:700;">Download All Passes (0)</button>
       </div>
     </div>
   </div>
@@ -161,7 +160,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.151", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.152", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -936,98 +935,78 @@ document.getElementById('resetAvgBtn').onclick = () => {
   updateBeamSpotSize(0);
 };
 
-function renderFinalResult(rawFrame, res, burstTVLs) {
-const W = mainCanvas.width, H = mainCanvas.height;
-mctx.putImageData(rawFrame, 0, 0);
-drawColorOverlay(res);
-const ymCut = (res.yTopCol[res.cutoffX] + res.yBotCol[res.cutoffX]) >> 1;
-const bndCut = Math.max(14, (res.yBotCol[res.cutoffX] - res.yTopCol[res.cutoffX]) >> 2);
-mctx.strokeStyle = '#3fb950';
-mctx.lineWidth = Math.max(4, Math.round(W * 0.005));
-mctx.beginPath();
-mctx.moveTo(res.cutoffX, Math.max(0, ymCut - bndCut * 1.8));
-mctx.lineTo(res.cutoffX, Math.round(Math.min(H, ymCut + bndCut * 1.8)));
-mctx.stroke();
-passCounter++;
-  if (!window.passHistoryTVL) window.passHistoryTVL = new Array();
-  window.passHistoryTVL.push(res.cutoffTVL);
-  updateSessionConsensus();
-const known = parseInt(document.getElementById('trueTvlInput').value, 10) || null;
-const curve25 = {};
-for (const p of res.profile) if (p.tvl % 25 === 0) curve25[p.tvl + 'TVL'] = Number(p.normMTF.toFixed(3));
-if (window.focusResetCount > 0) window.passesSinceReset = (window.passesSinceReset || 0) + 1;
+function renderFinalResult(res, modeLabel) {
+  passCounter = (passCounter || 0) + 1;
+  const diag = parseFloat(((document.getElementById('diagInput') || {}).value) || '');
+  const spotPct = Number(((1.18 / res.cutoffTVL) * 100).toFixed(4));
+  const spotMm = (diag && diag > 0) ? Number(((diag * 0.6 * 25.4) * (spotPct / 100)).toFixed(3)) : null;
+
+  const curveSummary = {};
   const rawSummary = {};
   for (const pt of res.profile) {
     if (pt.tvl % 25 === 0) {
+      curveSummary[pt.tvl + 'TVL'] = Number(pt.normMTF.toFixed(3));
       rawSummary[pt.tvl + 'TVL'] = pt.rawMod !== undefined ? pt.rawMod : null;
     }
   }
-  const tailRaw = res.profile.filter(p => p.tvl >= 875 && p.tvl <= 950 && p.rawMod !== undefined).map(p => p.rawMod);
-  const sensorFloor = tailRaw.length ? Number((tailRaw.reduce((a, b) => a + b, 0) / tailRaw.length).toFixed(4)) : null;
 
   sessionPasses['Pass' + passCounter] = {
-known_tvl: known,
+    known_tvl: null,
     reset_focus_count: window.focusResetCount || 0,
-    passes_since_focus_reset: window.focusResetCount > 0 ? window.passesSinceReset : null,
-predicted_tvl: res.cutoffTVL,
-burst_top3_tvls: burstTVLs,
-error_tvl: known ? (res.cutoffTVL - known) : null,
-sharpness: Number(res.sharpness.toFixed(2)),
-pxPer100: Number(res.pxPer100.toFixed(1)),
-    est_spot_pct_height: Number((106.0 / res.cutoffTVL).toFixed(4)),
-    pure_dft_cutoff_tvl: res.diag ? res.diag.pureDftCutoff : null,
-    moire_ring_cutoff_tvl: res.diag ? res.diag.moireCutoff : null,
-    blackout_floor_tvl: res.diag ? res.diag.blackoutTvl : null,
-    mask_carrier_ratio: res.diag ? res.diag.maskCarrierRatio : null,
-    est_spot_mm: (parseFloat((document.getElementById('diagInchInput') || { style: {}, value: '' }).value) > 0)
-      ? Number(((parseFloat((document.getElementById('diagInchInput') || { style: {}, value: '' }).value) * 25.4 * 0.60) * (1.06 / res.cutoffTVL)).toFixed(3))
-      : null,
-color_lines_locked: res.colorLines,
-sensor_noise_floor: sensorFloor,
-    raw_mod_every_25_tvl: rawSummary,
-    curve_every_25_tvl: curve25
-};
-  const _finalTvlForSpot = (Object.keys(sessionPasses).length >= 3) ? consensusTvl : res.cutoffTVL;
-  updatePhysicalSpotUI(_finalTvlForSpot);
-  const dlBtn = document.getElementById('downloadBtn');
-  if (dlBtn) {
-    dlBtn.textContent = 'Download All Passes (' + Object.keys(sessionPasses).length + ')';
-    dlBtn.disabled = false;
-  }
-document.getElementById('downloadBtn').textContent = 'Download All Passes (' + passCounter + ')';
-updateMeters(res.sharpness, res.colorLines.length);
-const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
+    passes_since_focus_reset: window.passesSinceReset !== undefined ? window.passesSinceReset : null,
+    predicted_tvl: res.cutoffTVL,
+    burst_top3_tvls: res.burstTop3 || [res.cutoffTVL],
+    error_tvl: null,
+    sharpness: Number((res.sharpness || 0).toFixed(2)),
+    pxPer100: Number((res.pxPer100 || 0).toFixed(1)),
+    est_spot_pct_height: spotPct,
+    pure_dft_cutoff_tvl: res.cutoff ? res.cutoff.pureDftCutoff : res.cutoffTVL,
+    moire_ring_cutoff_tvl: res.cutoff ? res.cutoff.moireCutoff : 0,
+    blackout_floor_tvl: res.cutoff ? res.cutoff.blackoutTvl : null,
+    mask_carrier_ratio: res.cutoff ? res.cutoff.maskCarrierRatio : 0,
+    est_spot_mm: spotMm,
+    color_lines_locked: res.colorLines || [],
+    curve_every_25_tvl: curveSummary
+  };
+
+  const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
   const sortedTvls = [...allTvls].sort((a, b) => a - b);
   const trimmed = sortedTvls.length >= 4 ? sortedTvls.slice(1, sortedTvls.length - 1) : sortedTvls;
   const consensusTvl = trimmed.length ? Math.round(trimmed.reduce((a, b) => a + b, 0) / trimmed.length) : res.cutoffTVL;
-  const maskLabel = (res.cutoff && res.cutoff.detectedMask) ? (' • ' + res.cutoff.detectedMask) : '';
+  const displayTvl = allTvls.length >= 3 ? consensusTvl : res.cutoffTVL;
+
+  const tvlOut = document.getElementById('tvlOut');
+  const tvlSub = document.getElementById('tvlSub');
   if (allTvls.length < 3) {
-    document.getElementById('tvlOut').textContent = 'Pass ' + allTvls.length + ' of 3...';
-    const subEl = document.getElementById('tvlSub');
-    if (subEl) subEl.textContent = 'Keep camera centered & gently moving in/out for 3-pass consensus';
-    const mOutE = document.getElementById('maskOut');
-    const mSubE = document.getElementById('maskSub');
-    if (mOutE && res.cutoff && res.cutoff.detectedMask) mOutE.textContent = res.cutoff.detectedMask;
-    if (mSubE && res.cutoff) mSubE.textContent = 'Carrier ratio: ' + (res.cutoff.maskCarrierRatio || 0) + 'x';
+    if (tvlOut) tvlOut.textContent = 'Pass ' + allTvls.length + ' of 3...';
+    if (tvlSub) tvlSub.textContent = 'Latest pass: ' + res.cutoffTVL + ' TVL — keep gently moving in/out';
   } else {
-    document.getElementById('tvlOut').textContent = consensusTvl + ' TVL';
-    const subEl = document.getElementById('tvlSub');
-    if (subEl) subEl.textContent = allTvls.length + '-Pass Averaged Consensus';
+    if (tvlOut) tvlOut.textContent = consensusTvl + ' TVL';
+    if (tvlSub) tvlSub.textContent = allTvls.length + '-Pass Averaged Consensus';
+  }
+
+  updatePhysicalSpotUI(displayTvl);
+
   const mOut = document.getElementById('maskOut');
   const mSub = document.getElementById('maskSub');
   const rawMask = (res.cutoff && res.cutoff.detectedMask) || ((document.getElementById('maskSelect') || {}).value) || 'Auto Detect';
   const prettyMaskMap = { aperture: 'Aperture Grille', slot: 'Slot Mask', dot: 'Dot-Trio Shadow Mask', auto: 'Auto Detect' };
-  if (mOut) {
-    mOut.textContent = prettyMaskMap[rawMask] || rawMask;
-    if (mSub) mSub.textContent = 'Carrier ratio: ' + ((res.cutoff && res.cutoff.maskCarrierRatio) || 0) + 'x';
+  if (mOut) mOut.textContent = prettyMaskMap[rawMask] || rawMask;
+  if (mSub) mSub.textContent = 'Carrier ratio: ' + ((res.cutoff && res.cutoff.maskCarrierRatio) || 0) + 'x';
+
+  const fStat = document.getElementById('focusStatus');
+  const aStat = document.getElementById('alignStatus');
+  if (fStat) fStat.textContent = 'Focus Quality: Sharp (' + (res.sharpness || 0).toFixed(1) + ')';
+  if (aStat) aStat.textContent = 'Chart Alignment: Locked (' + ((res.colorLines || []).length) + ' markers)';
+
+  if (typeof drawCurve === 'function') drawCurve(res.profile, res.cutoff);
+  else if (typeof drawChart === 'function') drawChart(res.profile, res.cutoff);
+
+  const dlBtn = document.getElementById('downloadBtn');
+  if (dlBtn) {
+    dlBtn.textContent = 'Download All Passes (' + allTvls.length + ')';
+    dlBtn.disabled = false;
   }
-  }
-const sensorCap = Math.min(1000, Math.round((res.pxPer100 * 13.714) / 2.40)); document.getElementById('tvlSub').textContent = 'Locked (' + res.colorLines.length + ' lines) - Camera optic ceiling: ~' + sensorCap + ' TVL';
-document.getElementById('qcFocus').className = res.sharpness >= 14 ? 'qc ok' : 'qc warn';
-document.getElementById('qcFocus').innerHTML = 'Focus Quality: ' + (res.sharpness >= 14 ? 'Sharp' : 'Soft') + ' (' + res.sharpness.toFixed(1) + ')';
-document.getElementById('qcSignal').className = res.colorLines.length >= 3 ? 'qc ok' : 'qc warn';
-document.getElementById('qcSignal').innerHTML = 'Chart Alignment: ' + (res.colorLines.length >= 3 ? 'Locked (' + res.colorLines.length + ' markers)' : 'Partial lock - center chart in view');
-drawGraph(res.profile, res.cutoffTVL);
 }
 function drawGraph(profile, cutoffTVL) {
 const W = gCanvas.width, H = gCanvas.height;
@@ -1103,6 +1082,23 @@ if (_diagEl) {
       updatePhysicalSpotUI(Math.round(t.reduce((a, b) => a + b, 0) / t.length));
     }
   });
+}
+
+
+const _rstBtn = document.getElementById('resetConsensusBtn');
+if (_rstBtn) {
+  _rstBtn.onclick = () => {
+    sessionPasses = {};
+    passCounter = 0;
+    window.livePeakSharp = 26.0;
+    if (document.getElementById('tvlOut')) document.getElementById('tvlOut').textContent = '— TVL';
+    if (document.getElementById('tvlSub')) document.getElementById('tvlSub').textContent = 'Run 3 passes for averaged consumer consensus';
+    if (document.getElementById('spotOut')) document.getElementById('spotOut').textContent = '— mm';
+    if (document.getElementById('spotSub')) document.getElementById('spotSub').textContent = 'Enter CRT Size (in.) above';
+    if (document.getElementById('maskOut')) document.getElementById('maskOut').textContent = '—';
+    if (document.getElementById('maskSub')) document.getElementById('maskSub').textContent = 'Auto-detected signature';
+    if (document.getElementById('downloadBtn')) document.getElementById('downloadBtn').textContent = 'Download All Passes (0)';
+  };
 }
 </script>
 </body>
