@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.116</title>
+<title>TVLTest Analyzer v0.117</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.116 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.117 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -120,7 +120,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.116", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.117", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -282,6 +282,7 @@ function livePreviewLoop() {
   }
   const beamPaced = (!window.lastRefTime || (nowMs - window.lastRefTime) >= 110) && nowMs >= (window.focusHoldUntil || 0);
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
+  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
   if (frameAccepted) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
@@ -293,7 +294,6 @@ function livePreviewLoop() {
   drawColorOverlay(res);
 
   const banner = document.getElementById('scanBanner');
-  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= 17.5 && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
   if (refFrames.length >= TARGET_REFS) {
     finalizeMultiRefScan();
     return;
