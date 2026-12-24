@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.133</title>
+<title>TVLTest Analyzer v0.140</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,8 +38,31 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.133 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.140 - Pre-Alpha</span>
   </header>
+  <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
+    <div style="display:flex;flex-direction:column;gap:4px;">
+      <label for="diagInput" style="color:var(--muted);font-weight:600;">CRT Size (in.)</label>
+      <input id="diagInput" type="number" min="5" max="45" step="0.5" placeholder="e.g. 14 or 27" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:#0d1117;color:var(--text);">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px;">
+      <label for="maskSelect" style="color:var(--muted);font-weight:600;">Phosphor Mask</label>
+      <select id="maskSelect" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:#0d1117;color:var(--text);">
+        <option value="auto" selected>Auto Detect</option>
+        <option value="aperture">Aperture Grille</option>
+        <option value="slot">Slot Mask</option>
+        <option value="dot">Dot-Trio Shadow Mask</option>
+      </select>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px;">
+      <label for="scanSelect" style="color:var(--muted);font-weight:600;">Scan Rate</label>
+      <select id="scanSelect" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:#0d1117;color:var(--text);">
+        <option value="15khz" selected>15 kHz (240p / 480i)</option>
+        <option value="24khz">24 kHz (384p)</option>
+        <option value="31khz">31 kHz (480p)</option>
+      </select>
+    </div>
+  </div>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
     <button id="previewFocusBtn">Preview &amp; Focus</button>
@@ -108,14 +131,14 @@
 </div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
-const TARGET_REFS = 10;
+const TARGET_REFS = 8;
 const vid = document.getElementById('vid'), mainCanvas = document.getElementById('mainCanvas');
 const mctx = mainCanvas.getContext('2d', { willReadFrequently: true });
 const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContext('2d');
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.133", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.140", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -611,34 +634,55 @@ function evaluateFrame(data, W, H) {
 }
 
 // Standard MTF-22% TVL Cutoff: finds where relative line contrast drops below 22% of the resolved bar baseline
-function computeCutoffFromProfile(profile, W, pxPer100) {
-  const opticCeiling = pxPer100 ? Math.min(860, Math.round((pxPer100 * 13.714) / 2.55)) : 820;
+function detectMaskSignature(profile) {
+  const refPts = profile.filter(p => p.tvl >= 325 && p.tvl <= 450);
+  const refMean = refPts.length ? refPts.reduce((a, b) => a + b.normMTF, 0) / refPts.length : 0.30;
+  const grillePts = profile.filter(p => p.tvl >= 565 && p.tvl <= 625);
+  const grillePeak = grillePts.length ? Math.max(...grillePts.map(p => p.normMTF)) : 0;
+  const grilleRatio = refMean > 0.06 ? (grillePeak / refMean) : 0;
 
-  // Band 1: Self-calibrated high-frequency sensor noise floor (875..950 TVL)
+  let maxStepDrop = 0;
+  for (let i = 5; i < profile.length; i++) {
+    if (profile[i].tvl >= 580 && profile[i].tvl <= 665) {
+      const drop = profile[i].normMTF - profile[i - 5].normMTF;
+      if (drop < maxStepDrop) maxStepDrop = drop;
+    }
+  }
+
+  const isCoarseGrille = grilleRatio > 1.72 && maxStepDrop < -0.22;
+  return {
+    detectedType: isCoarseGrille ? 'Aperture Grille / Slot Mask' : 'Dot-Trio / Fine Mask',
+    isCoarseGrille,
+    grilleRatio: Number(grilleRatio.toFixed(2)),
+    maxStepDrop: Number(maxStepDrop.toFixed(3))
+  };
+}
+
+function computeCutoffFromProfile(profile, W, pxPer100) {
+  const scanMode = (document.getElementById('scanSelect') || {}).value || '15khz';
+  const maskSetting = (document.getElementById('maskSelect') || {}).value || 'auto';
+  const ceilingDiv = scanMode === '31khz' ? 2.45 : (scanMode === '24khz' ? 2.50 : 2.55);
+  const opticCeiling = pxPer100 ? Math.min(860, Math.round((pxPer100 * 13.714) / ceilingDiv)) : 820;
+
   const floorPts = profile.filter(p => p.tvl >= 875 && p.tvl <= 950);
   const noiseFloor = floorPts.length
     ? floorPts.reduce((a, b) => a + b.normMTF, 0) / floorPts.length
     : 0.06;
 
-  // Band 2: Reference bar plateau (350..450 TVL) & Aperture-Grille beat zone (610..635 TVL)
-  const refPts = profile.filter(p => p.tvl >= 350 && p.tvl <= 450);
+  const refPts = profile.filter(p => p.tvl >= 325 && p.tvl <= 450);
   const refMean = refPts.length
     ? refPts.reduce((a, b) => a + b.normMTF, 0) / refPts.length
     : 0.30;
 
-  const grillePts = profile.filter(p => p.tvl >= 610 && p.tvl <= 635);
-  const grillePeak = grillePts.length ? Math.max(...grillePts.map(p => p.normMTF)) : 0;
-  const grilleRatio = refMean > 0.06 ? (grillePeak / refMean) : 0;
-
-  // Band 3: Integrated MTF area (450..760 TVL)
   const areaPts = profile.filter(p => p.tvl >= 450 && p.tvl <= 760);
   const integratedArea = areaPts.length
     ? Number((areaPts.reduce((a, b) => a + b.normMTF, 0) / areaPts.length).toFixed(3))
     : 0;
 
-  // Coarse consumer aperture-grille signature: 625 TVL beat spikes > 1.80x above the 350..450 TVL bar plateau
-  // (Sony KV-27V42 = ~3.5x vs Olympus OEV141 = ~1.1x) -> locks onto the 525..555 TVL pre-alias roll-off!
-  if (grilleRatio > 1.80) {
+  const sig = detectMaskSignature(profile);
+  const useGrilleLogic = maskSetting === 'aperture' || maskSetting === 'slot' || (maskSetting === 'auto' && sig.isCoarseGrille);
+
+  if (useGrilleLogic && sig.grilleRatio > 1.65) {
     const rollPts = profile.filter(p => p.tvl >= 525 && p.tvl <= 565);
     let cutPt = rollPts[Math.floor(rollPts.length * 0.5)] || profile.find(p => p.tvl >= 545) || profile[0];
     const peak500 = Math.max(...profile.filter(p => p.tvl >= 495 && p.tvl <= 530).map(p => p.normMTF), refMean);
@@ -653,11 +697,11 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
       pureDftCutoff: finalTvl,
       moireCutoff: integratedArea,
       blackoutTvl: finalTvl,
-      maskCarrierRatio: Number(grilleRatio.toFixed(2))
+      maskCarrierRatio: sig.grilleRatio,
+      detectedMask: maskSetting === 'auto' ? sig.detectedType : maskSetting
     };
   }
 
-  // Adaptive SNR cutoff: resolved bars stay meaningfully above the capture's own 875..950 TVL noise floor
   const activeThresh = Math.max(0.185, noiseFloor * 2.10);
   const dropThresh = Math.max(0.152, noiseFloor * 1.65);
 
@@ -696,7 +740,8 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
             pureDftCutoff: cutPt.tvl,
             moireCutoff: integratedArea,
             blackoutTvl,
-            maskCarrierRatio: Number(grilleRatio.toFixed(2))
+            maskCarrierRatio: sig.grilleRatio,
+            detectedMask: maskSetting === 'auto' ? sig.detectedType : maskSetting
           };
         }
       }
@@ -713,7 +758,8 @@ function computeCutoffFromProfile(profile, W, pxPer100) {
     pureDftCutoff: fallbackPt.tvl,
     moireCutoff: integratedArea,
     blackoutTvl,
-    maskCarrierRatio: Number(grilleRatio.toFixed(2))
+    maskCarrierRatio: sig.grilleRatio,
+    detectedMask: maskSetting === 'auto' ? sig.detectedType : maskSetting
   };
 }
 
@@ -936,7 +982,20 @@ sensor_noise_floor: sensorFloor,
 };
 document.getElementById('dlDataBtn').textContent = 'Download All Passes (' + passCounter + ')';
 updateMeters(res.sharpness, res.colorLines.length);
-document.getElementById('tvlOut').textContent = '~' + res.cutoffTVL + ' TVL';
+const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v => v > 0);
+  const sortedTvls = [...allTvls].sort((a, b) => a - b);
+  const trimmed = sortedTvls.length >= 4 ? sortedTvls.slice(1, sortedTvls.length - 1) : sortedTvls;
+  const consensusTvl = trimmed.length ? Math.round(trimmed.reduce((a, b) => a + b, 0) / trimmed.length) : res.cutoffTVL;
+  const maskLabel = (res.cutoff && res.cutoff.detectedMask) ? (' • ' + res.cutoff.detectedMask) : '';
+  if (allTvls.length < 3) {
+    document.getElementById('tvlOut').textContent = 'Pass ' + allTvls.length + ' of 3...';
+    const subEl = document.getElementById('tvlSub');
+    if (subEl) subEl.textContent = 'Keep camera centered & gently moving in/out for 3-pass consensus' + maskLabel;
+  } else {
+    document.getElementById('tvlOut').textContent = consensusTvl + ' TVL';
+    const subEl = document.getElementById('tvlSub');
+    if (subEl) subEl.textContent = allTvls.length + '-Pass Averaged Consensus' + maskLabel;
+  }
 const sensorCap = Math.min(1000, Math.round((res.pxPer100 * 13.714) / 2.40)); document.getElementById('tvlSub').textContent = 'Locked (' + res.colorLines.length + ' lines) - Camera optic ceiling: ~' + sensorCap + ' TVL';
 document.getElementById('qcFocus').className = res.sharpness >= 14 ? 'qc ok' : 'qc warn';
 document.getElementById('qcFocus').innerHTML = 'Focus Quality: ' + (res.sharpness >= 14 ? 'Sharp' : 'Soft') + ' (' + res.sharpness.toFixed(1) + ')';
