@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.129</title>
+<title>TVLTest Analyzer v0.130</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.129 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.130 - Pre-Alpha</span>
   </header>
   <div class="actions">
     <button class="blue" id="camBtn">Start Camera Scan</button>
@@ -115,7 +115,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.129", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.130", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -146,36 +146,10 @@ function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('camBtn').textContent = 'Start Camera Scan';
   document.getElementById('snapBtn').style.display = 'none';
-  { const _el = document.getElementById('manualFocusBar'); if (_el) _el.style.display = 'none'; }
+  document.getElementById('manualFocusBar').style.display = 'none';
 }
 
-function setupFocusControls(vTrack) {
-  if (!document.getElementById('focusSlider')) return;
-  const mfBar = document.getElementById('manualFocusBar');
-  if (!vTrack || !vTrack.getCapabilities) { mfBar.style.display = 'none'; return; }
-  const caps = vTrack.getCapabilities();
-  if (caps.focusDistance && caps.focusDistance.max > caps.focusDistance.min) {
-    const sl = document.getElementById('focusSlider');
-    sl.min = caps.focusDistance.min;
-    sl.max = caps.focusDistance.max;
-    sl.step = caps.focusDistance.step || ((caps.focusDistance.max - caps.focusDistance.min) / 100);
-    const settings = vTrack.getSettings ? vTrack.getSettings() : {};
-    sl.value = settings.focusDistance || ((caps.focusDistance.min + caps.focusDistance.max) * 0.5);
-    mfBar.style.display = 'flex';
-    sl.oninput = async () => {
-      try {
-        await vTrack.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: parseFloat(sl.value) }] });
-      } catch (e) {}
-    };
-    { const _el = document.getElementById('autoFocusBtn'); if (_el) _el.onclick = async () => {
-      try {
-        await vTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); }
-      } catch (e) {}
-    };
-  } else {
-    mfBar.style.display = 'none';
-  }
-}
+function setupFocusControls(vTrack) {}
 
 window.focusResetCount = 0;
 window.passesSinceReset = 0;
