@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.144</title>
+<title>TVLTest Analyzer v0.145</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -38,7 +38,7 @@
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.144 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.145 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -70,23 +70,70 @@
     <button class="primary" id="snapBtn" style="display:none;">Capture Now</button>
     <input type="file" id="fileInput" accept="image/*" style="display:none">
   </div>
-  
+  <div id="preFocusBar" style="display:flex;margin-bottom:10px;padding:8px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;align-items:center;gap:10px;font-size:0.82rem;">
+    <span style="color:var(--muted);font-weight:600;white-space:nowrap;">Camera Focus:</span>
+    <input type="range" id="preFocusSlider" min="0" max="100" value="50" disabled style="flex:1;">
+    <button id="preAutoFocusBtn" disabled style="padding:4px 9px;font-size:0.76rem;">Auto</button>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <div class="view-box">
+        <video id="vid" playsinline muted></video>
+        <canvas id="mainCanvas" width="1280" height="720"></canvas>
+      </div>
+      <div class="scan-banner" id="scanBanner">Dim room lights & turn off nearby screens — tap "Start Camera Scan" straight-on</div>
+      <div class="meter-row">
+        <div class="meter">
+          <div style="display:flex;justify-content:space-between;"><span>Camera Focus</span><b id="focusLbl">Waiting</b></div>
+          <div class="bar-bg"><div class="bar-fill" id="focusBar"></div></div>
+        </div>
+        <div class="meter">
+          <div style="display:flex;justify-content:space-between;"><span>Reference Data</span><b id="rulerLbl">0%</b></div>
+          <div class="bar-bg"><div class="bar-fill" id="rulerBar"></div></div>
+        </div>
+      </div>
+      <div style="margin-top:8px;display:flex;justify-content:flex-end;">
+        <button id="refocusBtn" style="padding:6px 12px;font-size:0.78rem;color:var(--muted);">Reset Camera Focus</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="readout">
+        <div style="font-size:0.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Measured CRT Resolution</div>
+        <div class="tvl-val" id="tvlOut">- TVL</div>
+        <div class="tvl-note" id="tvlSub">For best accuracy: dark room, no other screens on, camera centered straight-on</div>
+      </div>
+      <div class="readout" id="avgBox" style="padding:10px 12px;border-color:#2ea043;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Multi-Pass Consensus (3–5 Recommended)</span>
+          <button id="resetAvgBtn" style="padding:3px 8px;font-size:0.74rem;border-radius:5px;">Reset</button>
+        </div>
+        <div id="avgOut" style="font-size:1.75rem;font-weight:800;color:var(--blue);margin:2px 0;">— TVL</div>
+        <div id="avgSub" style="font-size:0.78rem;color:var(--muted);">Stand straight-on in front of the CRT and run 3 to 5 passes for best accuracy</div>
+      </div>
+      <div class="readout" id="spotBox" style="padding:10px 12px;border-color:#283141;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span style="font-size:0.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;">Est. Electron Beam Spot Size</span>
+          <input type="number" id="diagInchInput" placeholder="CRT in. (e.g. 13)" style="width:118px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:3px 7px;border-radius:5px;font-size:0.75rem;">
+        </div>
         <div id="spotOut" style="font-size:1.45rem;font-weight:800;color:var(--blue);margin:2px 0;">—</div>
         <div id="spotSub" style="font-size:0.76rem;color:var(--muted);">Enter CRT diagonal inches for physical mm spot diameter</div>
-      <div class="metric" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
-        <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;">Detected Phosphor Mask</div>
-        <div id="maskOut" style="font-size:1.35rem;font-weight:800;color:#58a6ff;margin-top:2px;">—</div>
-        <div id="maskSub" style="font-size:0.78rem;color:var(--muted);margin-top:2px;">Auto-classified from spatial carrier signature</div>
-      </div>
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+          <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:700;">Detected Phosphor Mask</div>
+          <div id="maskOut" style="font-size:1.35rem;font-weight:800;color:#58a6ff;margin-top:2px;">—</div>
+          <div id="maskSub" style="font-size:0.78rem;color:var(--muted);margin-top:2px;">Auto-classified from spatial carrier signature</div>
+        </div>
       </div>
       <div class="qc" id="qcFocus"><b>Focus Quality:</b> Waiting for camera or photo...</div>
       <div class="qc" id="qcSignal"><b>Chart Alignment:</b> Waiting for camera or photo...</div>
       <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Sharpness Response Curve (200 to 1000 TVL)</div>
       <canvas id="graphCanvas" width="380" height="170" style="width:100%;border-radius:6px;background:#0d1117;"></canvas>
-      
-    
-  
-
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input type="number" id="trueTvlInput" placeholder="Known TVL (e.g. 525)" style="width:155px;background:#0d1117;color:var(--text);border:1px solid var(--border);padding:7px 9px;border-radius:6px;font-size:0.83rem;">
+        <button id="dlDataBtn" style="flex:1;padding:7px 10px;font-size:0.83rem;">Download All Passes (0)</button>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
 let stream = null, liveTimer = null, refFrames = new Array(), sessionPasses = {}, passCounter = 0;
 const TARGET_REFS = 8;
@@ -96,7 +143,7 @@ const gCanvas = document.getElementById('graphCanvas'), gctx = gCanvas.getContex
 
 document.getElementById('dlDataBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.144", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.145", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -949,11 +996,10 @@ const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v 
     document.getElementById('tvlOut').textContent = 'Pass ' + allTvls.length + ' of 3...';
     const subEl = document.getElementById('tvlSub');
     if (subEl) subEl.textContent = 'Keep camera centered & gently moving in/out for 3-pass consensus';
-    const mOutEarly = document.getElementById('maskOut');
-    const mSubEarly = document.getElementById('maskSub');
-    const earlyMask = (res.cutoff && res.cutoff.detectedMask) || 'Analyzing...';
-    if (mOutEarly) mOutEarly.textContent = earlyMask;
-    if (mSubEarly) mSubEarly.textContent = 'Carrier ratio: ' + ((res.cutoff && res.cutoff.maskCarrierRatio) || 0) + 'x';
+    const mOutE = document.getElementById('maskOut');
+    const mSubE = document.getElementById('maskSub');
+    if (mOutE && res.cutoff && res.cutoff.detectedMask) mOutE.textContent = res.cutoff.detectedMask;
+    if (mSubE && res.cutoff) mSubE.textContent = 'Carrier ratio: ' + (res.cutoff.maskCarrierRatio || 0) + 'x';
   } else {
     document.getElementById('tvlOut').textContent = consensusTvl + ' TVL';
     const subEl = document.getElementById('tvlSub');
@@ -961,12 +1007,7 @@ const allTvls = Object.values(sessionPasses).map(p => p.predicted_tvl).filter(v 
   const mOut = document.getElementById('maskOut');
   const mSub = document.getElementById('maskSub');
   const rawMask = (res.cutoff && res.cutoff.detectedMask) || ((document.getElementById('maskSelect') || {}).value) || 'Auto Detect';
-  const prettyMaskMap = {
-    aperture: 'Aperture Grille',
-    slot: 'Slot Mask',
-    dot: 'Dot-Trio Shadow Mask',
-    auto: 'Auto Detect'
-  };
+  const prettyMaskMap = { aperture: 'Aperture Grille', slot: 'Slot Mask', dot: 'Dot-Trio Shadow Mask', auto: 'Auto Detect' };
   if (mOut) {
     mOut.textContent = prettyMaskMap[rawMask] || rawMask;
     if (mSub) mSub.textContent = 'Carrier ratio: ' + ((res.cutoff && res.cutoff.maskCarrierRatio) || 0) + 'x';
