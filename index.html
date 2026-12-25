@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>TVLTest Analyzer v0.163</title>
+<title>TVLTest Analyzer v0.161</title>
 <style>
   :root { --bg:#0b0e14; --panel:#151a23; --border:#283141; --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
@@ -32,22 +32,13 @@
   .qc { padding:8px 10px; border-radius:6px; font-size:0.82rem; background:#0d1117; border:1px solid var(--border); margin-bottom:8px; }
   .ok { border-left:4px solid var(--green); }
   .warn { border-left:4px solid var(--amber); }
-  @media (orientation: landscape) and (max-height: 560px) {
-    .wrap { max-width: 100%; padding: 6px 10px; }
-    header { margin-bottom: 4px; }
-    header h1 { font-size: 1rem; }
-    #crtSetupBar, #preFocusBar, .actions { margin-bottom: 6px; padding: 6px 8px; }
-    .grid { grid-template-columns: 1.15fr 0.85fr !important; gap: 8px; }
-    .view-box { max-height: 58vh; }
-    #chartCanvas { height: 95px !important; }
-  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>TVLTest Horizontal Sweep Analyzer</h1>
-    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.163 - Pre-Alpha</span>
+    <span style="font-size:0.82rem;font-weight:700;color:var(--green);border:1px solid var(--green);padding:3px 10px;border-radius:99px;">v0.161 - Pre-Alpha</span>
   </header>
   <div id="crtSetupBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;">
     <div style="display:flex;flex-direction:column;gap:4px;">
@@ -164,7 +155,7 @@ const gCanvas = ($id('graphCanvas') || { style: {}, value: '', addEventListener:
 
 $id('downloadBtn').onclick = () => {
   if (!passCounter) { alert('Capture or upload at least 1 scan first!'); return; }
-  const payload = { version: "v0.163", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
+  const payload = { version: "v0.161", total_passes: passCounter, reset_focus_presses: window.focusResetCount || 0, out_of_focus_events: window.focusDropEvents || [], camera_guidance_log: window.guidanceLog || [], ...sessionPasses };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -176,7 +167,7 @@ document.getElementById('camBtn').onclick = async () => {
   if (stream) { stopCamera(); return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 1.7778 } }, audio: false
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
     });
     vid.srcObject = stream; await vid.play();
     setupFocusControls(stream.getVideoTracks()[0]);
@@ -191,7 +182,6 @@ document.getElementById('camBtn').onclick = async () => {
 };
 
 function stopCamera() {
-  window._autoRotatedStream = false;
   if (liveTimer) cancelAnimationFrame(liveTimer);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('camBtn').textContent = 'Start Camera Scan';
@@ -306,16 +296,7 @@ function livePreviewLoop() {
   const noPulse = (res.shutterUniformity === undefined || res.shutterUniformity >= 0.52);
   if (res.sharpness > (window.livePeakSharp || 26.0)) window.livePeakSharp = res.sharpness;
   else window.livePeakSharp = Math.max(25.5, (window.livePeakSharp || 26.0) * 0.9985);
-  const screenLandscape = window.innerWidth >= window.innerHeight;
-  const streamLandscape = W >= H;
-  if (screenLandscape && !streamLandscape && !window._autoRotatedStream) {
-    window._autoRotatedStream = true;
-    stopCamera();
-    setTimeout(() => document.getElementById('camBtn').onclick(), 250);
-    return;
-  }
-  const isLandscape = screenLandscape && streamLandscape;
-  const frameAccepted = !window.previewOnlyMode && isLandscape && (res.sharpness >= minReqSharp && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
+  const frameAccepted = !window.previewOnlyMode && (res.sharpness >= minReqSharp && res.colorLines.length >= 2 && isCentered && goodSpan && isStraightOn && isEyeLevel && isLevel && isStill && beamPaced && noPulse);
   if (frameAccepted) {
     refFrames.push({ frame: rawFrame, res });
     window.lastRefTime = nowMs;
@@ -335,9 +316,7 @@ function livePreviewLoop() {
     banner.textContent = 'Gently move camera slightly in/out & side-to-side (' + pct + '%)...';
   } else {
     banner.style.color = '#58a6ff';
-    banner.textContent = !isLandscape
-      ? 'Rotate phone 90° sideways into Landscape mode for full horizontal TVL resolution'
-      : !goodSpan
+    banner.textContent = !goodSpan
       ? (!fullVerticalFit || !fullHorizFit ? 'Adjust framing so the entire chart (top, bottom & sides) fits inside the screen' : (res.pxPer100 < 171 ? 'Move camera slightly closer to the screen...' : 'Move camera slightly back from the screen...'))
       : !isLevel
         ? 'Level the camera horizontally (chart is tilted)'
